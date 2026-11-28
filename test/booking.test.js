@@ -167,6 +167,12 @@ test('staff can log in with the form, use the admin, and log out', async () => {
   const forged = { Cookie: session.Cookie.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) };
   assert.equal((await get('/api/admin/bookings', forged)).status, 401);
 
+  // Typed with the keyboard set to Russian, the right password ("secret" → "ыускуе") still works;
+  // a wrong one typed that way doesn't.
+  assert.equal((await form('ыускуе')).headers.get('location'), '/admin?signedin=1');
+  assert.equal((await form('ыускуу')).headers.get('location'), '/admin/login?error=1');
+  assert.equal((await form('SECRET')).headers.get('location'), '/admin/login?error=1', 'still case-sensitive');
+
   // There is no lockout: after any number of wrong passwords, the right one still works.
   for (let i = 0; i < 25; i++) assert.equal((await form('nope')).headers.get('location'), '/admin/login?error=1');
   assert.equal((await form('secret')).headers.get('location'), '/admin?signedin=1');

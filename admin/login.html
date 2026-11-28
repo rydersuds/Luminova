@@ -15,8 +15,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2614">
-  <link rel="stylesheet" href="/styles.css?v=2614">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2616">
+  <link rel="stylesheet" href="/styles.css?v=2616">
   <style>
     .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
     .login-card {
@@ -43,6 +43,8 @@
     .pw-toggle:hover { border-color: var(--gold); }
     .pw-toggle:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
     .pw-toggle .pw-hide, .pw-toggle[aria-pressed="true"] .pw-show { display: none; }
+    .pw-warn { margin: -4px 0 0; padding: 8px 12px; border-radius: 10px; font-size: .88rem; background: var(--gold-soft); color: var(--heading); }
+    .pw-warn[hidden] { display: none; }
     .pw-toggle[aria-pressed="true"] .pw-hide { display: inline; }
     .login-msg { margin: 0 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--alert-bg); color: var(--alert-ink); font-size: .92rem; }
     .back { display: inline-block; margin-top: 18px; font-size: .9rem; color: var(--ink-soft); text-decoration: none; }
@@ -88,6 +90,7 @@
             <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false"><span class="pw-show">Show</span><span class="pw-hide">Hide</span></button>
           </span>
         </label>
+        <p class="pw-warn" id="pw-warn" role="status" hidden></p>
         <button class="btn btn-gold" type="submit">Log in</button>
       </form>
       <a class="back" href="/">← Back to the website</a>
@@ -105,6 +108,30 @@
         btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
         input.focus();
       });
+    })();
+
+    // Hints while typing: Caps Lock on, or the keyboard set to another language.
+    var pwHints = (function () {
+      var input = document.querySelector('input[name=password]'), warn = document.getElementById('pw-warn');
+      if (!input || !warn) return { autofilled: function () { return false; } };
+      var caps = false, filledByBrowser = false;
+      function update() {
+        var msgs = [];
+        if (caps) msgs.push('Caps Lock is on.');
+        if (/[^\x00-\x7F]/.test(input.value)) msgs.push('Your keyboard seems to be set to another language (for example Russian). Switch it to English, or click Show to check what you typed.');
+        warn.textContent = msgs.join(' ');
+        warn.hidden = !msgs.length;
+      }
+      function keyState(e) { if (e.getModifierState) { caps = e.getModifierState('CapsLock'); update(); } }
+      input.addEventListener('keydown', keyState);
+      input.addEventListener('keyup', keyState);
+      input.addEventListener('input', function (e) {
+        // A browser filling in a saved password doesn't come with key presses.
+        filledByBrowser = !e.inputType || e.inputType === 'insertReplacementText';
+        update();
+      });
+      input.addEventListener('blur', function () { caps = false; update(); });
+      return { autofilled: function () { try { return filledByBrowser || input.matches(':-webkit-autofill') || input.matches(':autofill'); } catch (e) { return filledByBrowser; } } };
     })();
 
     // Sign in without leaving the page, so a problem shows up as a message instead of
@@ -129,19 +156,29 @@
           body: new URLSearchParams({ password: input.value }).toString(),
         }).then(function (r) {
           var type = r.headers.get('content-type') || '';
-          if (type.indexOf('application/json') !== -1) return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+          if (type.indexOf('application/json') !== -1) return r.json().then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
           // An older server.js answers with a redirect instead of JSON: follow what it meant.
           var where = r.redirected ? new URL(r.url).pathname + new URL(r.url).search : '';
           if (/^\/admin\/?$/.test(where)) { location.href = '/admin'; return null; }
-          if (/error=1/.test(where)) return { ok: false, data: { error: 'That password didn’t match. Please try again.' } };
-          if (/locked=1/.test(where)) return { ok: false, data: { error: 'Too many attempts. Please wait 15 minutes and try again.' } };
+          if (/error=1/.test(where)) return { ok: false, status: 401, data: { error: 'That password didn’t match. Please try again.' } };
           // Otherwise: is the Node server there at all?
           return fetch('/api/config', { cache: 'no-store' }).then(function (c) {
             throw new Error((c.headers.get('content-type') || '').indexOf('application/json') !== -1 ? 'old-server' : 'no-server');
           }, function () { throw new Error('no-server'); });
         }).then(function (res) {
           if (!res) return;
-          if (!res.ok) { busy(false); say(res.data.error || 'Couldn’t log in. Please try again.'); input.select(); return; }
+          if (!res.ok) {
+            busy(false);
+            var msg = res.data.error || 'Couldn’t log in. Please try again.';
+            if (res.status === 401) {
+              msg += pwHints.autofilled()
+                ? ' Your browser filled in a saved password, which may be an old one. Clear the box and type the password yourself.'
+                : ' Click Show to check what you typed. Passwords are case-sensitive.';
+            }
+            say(msg);
+            input.select();
+            return;
+          }
           return fetch('/api/admin/session', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
             if (s.signedIn) { location.href = '/admin'; return; }
             busy(false);
@@ -158,6 +195,6 @@
       });
     })();
   </script>
-  <script src="/i18n.js?v=2614"></script>
+  <script src="/i18n.js?v=2616"></script>
 </body>
 </html>

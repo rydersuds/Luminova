@@ -258,7 +258,18 @@ const SESSION_COOKIE = 'fenix_admin';
 const SESSION_HOURS = 12;
 const sessionKey = () => crypto.createHash('sha256').update('fenix-session:' + ADMIN_PASSWORD).digest();
 const sign = (data) => crypto.createHmac('sha256', sessionKey()).update(data).digest('base64url');
+// The same keys on a Russian (ЙЦУКЕН) keyboard: typing "hello" with the keyboard set to
+// Russian gives "руддщ". Such a password is converted back to the Latin keys and also tried.
+const RU_KEYS = 'йцукенгшщзхъфывапролджэячсмитьбю.ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,ёЁ"№;:?';
+const EN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvbnm,./QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>?`~@#$^&";
+function fromRussianLayout(s) {
+  return [...s].map((c) => { const i = RU_KEYS.indexOf(c); return i === -1 ? c : EN_KEYS[i]; }).join('');
+}
 function passwordMatches(pass) {
+  if (/[\u0400-\u04FF]/.test(pass) && !/[\u0400-\u04FF]/.test(ADMIN_PASSWORD) && exactPasswordMatches(fromRussianLayout(pass))) return true;
+  return exactPasswordMatches(pass);
+}
+function exactPasswordMatches(pass) {
   const a = crypto.createHash('sha256').update(String(pass).trim()).digest();
   const b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
   return crypto.timingSafeEqual(a, b);
