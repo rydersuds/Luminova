@@ -174,16 +174,16 @@ img.logo-dark { display: none; }
 .hero-facts span { font-size: .85rem; letter-spacing: .04em; }
 
 .hero-art { position: relative; aspect-ratio: 4 / 5; }
-.ring { position: absolute; border-radius: 50%; border: 1px solid rgba(201, 165, 92, .35); }
-.r1 { inset: 4% 2% 14% 4%; }
-.r2 { inset: 14% 12% 24% 14%; border-color: rgba(201, 165, 92, .2); }
-.stone { position: absolute; box-shadow: var(--shadow); }
-.s1 { width: 58%; aspect-ratio: 1.15; left: 20%; top: 22%; border-radius: 48% 52% 44% 56% / 55% 45% 55% 45%;
-  background: radial-gradient(circle at 30% 25%, #3c5889, var(--navy-2) 55%, var(--navy-deep)); }
-.s2 { width: 30%; aspect-ratio: 1.3; right: 6%; top: 12%; border-radius: 50% 50% 46% 54% / 60% 58% 42% 40%;
-  background: radial-gradient(circle at 35% 30%, #f0dcaf, var(--gold) 60%, var(--gold-dark)); }
+/* Hero photo in a rounded frame with a thin gold outline; the "Open today" card overlaps its corner */
+.hero-art::before { content: ""; position: absolute; inset: 6% -3% 2% 4%; border-radius: 40px; border: 1px solid rgba(201, 165, 92, .45); }
+.hero-photo {
+  position: absolute; inset: 0 0 8% 10%; margin: 0; border-radius: 34px; overflow: hidden; background: var(--navy-2);
+  border: 1px solid rgba(255, 255, 255, .35); box-shadow: 0 40px 80px -40px rgba(10, 20, 40, .75);
+}
+.hero-photo img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 40% 50%; }
+.hero-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, rgba(10, 20, 40, .35)); pointer-events: none; }
 .hero-card {
-  position: absolute; left: 0; bottom: 4%; width: min(260px, 80%); color: var(--ink);
+  z-index: 2; position: absolute; left: 0; bottom: 4%; width: min(260px, 80%); color: var(--ink);
   background: var(--surface); border-radius: var(--radius-lg); padding: 20px 22px; box-shadow: var(--shadow); border-top: 3px solid var(--gold);
 }
 .hero-card p { margin: 0; }
@@ -535,7 +535,10 @@ html.i18n-pending body { opacity: 0; }
 }
 @media (max-width: 960px) {
   .hero-grid, .about-grid, .contact-grid { grid-template-columns: 1fr; }
-  .hero-art { max-width: 400px; width: 100%; margin: 0 auto; aspect-ratio: 5 / 4; }
+  .hero-art { max-width: 400px; width: 100%; margin: 8px auto 0; aspect-ratio: 1 / 1.08; }
+  .hero-photo { inset: 0 0 16% 4%; }
+  .hero-art::before { inset: 5% -2% 9% 0; }
+  .hero-card { bottom: 0; padding: 14px 18px; width: min(240px, 72%); }
 }
 @media (max-width: 820px) {
   .topbar-right { display: none; }
@@ -673,13 +676,6 @@ body::before {
 .hero-card { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .28); color: #e7ecf4; border-top: 1px solid rgba(255, 255, 255, .5); }
 .hero-card-hours { color: #fff; }
 .hero-card-addr { color: #c3cbd9; }
-.s1 {
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, .55), rgba(255, 255, 255, .08) 38%, rgba(120, 150, 210, .18) 70%, rgba(255, 255, 255, .25));
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  box-shadow: inset 0 2px 1px rgba(255, 255, 255, .6), inset 0 -18px 40px rgba(10, 20, 40, .35), 0 30px 60px -30px rgba(0, 0, 0, .6);
-}
-.s2 { box-shadow: inset 0 3px 2px rgba(255, 255, 255, .6), inset 0 -10px 24px rgba(120, 85, 30, .35), 0 24px 40px -20px rgba(0, 0, 0, .5); }
-.ring { border-color: rgba(255, 255, 255, .14); }
 
 /* Cards and panels */
 .service { border-radius: var(--radius-lg); }
@@ -768,12 +764,8 @@ body::before {
 :root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .hero-card { background: var(--glass-strong); border-color: var(--glass-edge); color: var(--ink); box-shadow: var(--glass-rim), var(--glass-drop); }
 :root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .hero-card-hours { color: var(--heading); }
 :root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .hero-card-addr { color: var(--ink-soft); }
-:root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .ring { border-color: rgba(27, 42, 69, .12); }
-:root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .r2 { border-color: rgba(201, 165, 92, .3); }
-:root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .s1 {
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, .95), rgba(170, 192, 228, .55) 36%, rgba(72, 102, 150, .6) 72%, rgba(36, 58, 94, .75));
-  box-shadow: inset 0 2px 1px rgba(255, 255, 255, .8), inset 0 -18px 40px rgba(21, 33, 57, .3), 0 30px 60px -30px rgba(21, 33, 57, .55);
-}
+:root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .hero-art::before { border-color: rgba(201, 165, 92, .55); }
+:root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .hero-photo { border-color: var(--glass-edge); box-shadow: 0 40px 80px -40px rgba(21, 33, 57, .55); }
 
 :root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .section-navy { background: rgba(255, 255, 255, .42); color: var(--ink); border-block: 1px solid var(--glass-edge); }
 :root:not([data-theme="dark"]):not(:has(#theme-toggle:checked)) .section-navy h2 { color: var(--heading); }

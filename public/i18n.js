@@ -46,6 +46,7 @@
     'Book an appointment': 'Записаться на приём',
     'View services': 'Посмотреть услуги',
     'Highlights': 'Главное',
+    'Massage therapist working firmly into the muscles around a client’s shoulder blade': 'Массажист прорабатывает мышцы в области лопатки',
     'years of practice': 'лет практики',
     'massage types': 'видов массажа',
     'Open today': 'Сегодня открыто',
