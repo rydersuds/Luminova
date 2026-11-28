@@ -33,7 +33,7 @@ The pages are written in English. `public/i18n.js` holds the Russian for every p
 - Every "Book" button opens a booking panel that slides in over the current page, so visitors never lose their place. "Book this" on a service card opens it with that service already selected. The panel closes with ×, Escape or a click outside it.
 - Clients pick a service and session length, then a date and time, then enter their details. They get a confirmation number and an "Add to calendar" file.
 - Available times come from the opening hours in `config.js`, minus existing bookings (with a 15-minute turnover buffer) and any blocked time. Two people can't book the same slot.
-- Staff sign in at `/admin/login` (linked as "Staff login" in the site footer) with `ADMIN_PASSWORD`. Sign-in lasts 12 hours, and there's a Log out button. Ten wrong passwords in 15 minutes lock login for that address for 15 minutes. Scripts can also call the admin API with HTTP Basic auth.
+- Staff sign in at `/admin/login` (linked as "Staff login" in the site footer) with `ADMIN_PASSWORD`. Sign-in lasts 12 hours, and there's a Log out button. There is no lockout after wrong passwords. Scripts can also call the admin API with HTTP Basic auth.
 - The admin page (`/admin`) uses the website's look (glass, light/dark switch) and has three tabs:
   - **Appointments:** upcoming bookings with totals; cancel with one click.
   - **Hours:** the weekly schedule (open/closed and times for each day) and booking rules (start-time interval, break between clients, minimum notice, how far ahead). Saving applies immediately to the booking form and the hours shown on the website, with no restart. "Reset to defaults" goes back to `config.js`.

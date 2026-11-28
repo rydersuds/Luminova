@@ -12,6 +12,7 @@ const { sendMail } = require('./mailer');
 
 // Private settings (like ADMIN_PASSWORD) can live in a .env file next to this one, as NAME=value
 // lines. It is listed in .gitignore so it never reaches GitHub. Real environment variables win.
+const PASSWORD_FROM_HOST = process.env.ADMIN_PASSWORD !== undefined;
 try {
   for (const line of fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
@@ -226,7 +227,12 @@ function readJson(req, limit = 10 * 1024) {
 }
 
 function clientIp(req) {
-  if (TRUST_PROXY && req.headers['x-forwarded-for']) return req.headers['x-forwarded-for'].split(',')[0].trim();
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (TRUST_PROXY && fwd.length) return fwd[0];
+  // Behind a hosting service's proxy every request comes from the proxy, so without this all
+  // visitors would share one address (one person's wrong passwords would lock everyone out).
+  // The last X-Forwarded-For entry is the one the proxy itself added, so a visitor can't fake it.
+  if (fwd.length) return fwd[fwd.length - 1];
   return req.socket.remoteAddress || '';
 }
 
@@ -297,7 +303,6 @@ function requireAdmin(req, res, { page = false } = {}) {
   else send(res, 401, { error: 'Please sign in again.' });
   return false;
 }
-const loginFailures = new Map();
 let lastTestEmail = 0;
 const NO_COOKIE_MESSAGE = 'Your password was right, but this browser didn&rsquo;t keep the login cookie. Please allow cookies for this site (or turn off private browsing or strict tracking protection) and try again.';
 function redirect(res, location, headers = {}) { send(res, 303, '', { Location: location, ...headers }); }
@@ -625,7 +630,6 @@ async function handle(req, res) {
     if (isAdmin(req)) return redirect(res, '/admin');
     const m = url.searchParams;
     return serveLogin(res, m.has('error') ? 'That password didn&rsquo;t match. Please try again.'
-      : m.has('locked') ? 'Too many attempts. Please wait 15 minutes and try again.'
       : m.has('nocookie') ? NO_COOKIE_MESSAGE
       : m.has('out') ? 'You&rsquo;re signed out.' : '');
   }
@@ -635,16 +639,11 @@ async function handle(req, res) {
     // without JavaScript it's a plain form post and we redirect.
     const wantsJson = /application\/json/.test(req.headers.accept || '');
     if (!ADMIN_PASSWORD) return wantsJson ? send(res, 503, { error: 'The staff login is turned off: ADMIN_PASSWORD isn’t set on the server.' }) : send(res, 503, 'Admin is disabled.');
-    // Only wrong passwords count towards the lockout: 10 failures in 15 minutes.
-    const ip = clientIp(req);
-    const recent = (loginFailures.get(ip) || []).filter((t) => Date.now() - t < 15 * 60 * 1000);
-    if (recent.length >= 10) return wantsJson ? send(res, 429, { error: 'Too many attempts. Please wait 15 minutes and try again.' }) : redirect(res, '/admin/login?locked=1');
+    // No lockout: a wrong password just says so, and the right one always works.
     const form = await readForm(req);
     if (!passwordMatches(form.password || '')) {
-      loginFailures.set(ip, [...recent, Date.now()]);
       return wantsJson ? send(res, 401, { error: 'That password didn’t match. Please try again.' }) : redirect(res, '/admin/login?error=1');
     }
-    loginFailures.delete(ip);
     const cookie = { 'Set-Cookie': sessionCookie(req, newSession(), SESSION_HOURS * 3600), 'Cache-Control': 'no-store' };
     return wantsJson ? send(res, 200, { ok: true }, cookie) : redirect(res, '/admin?signedin=1', cookie);
   }
@@ -777,6 +776,10 @@ const server = http.createServer((req, res) => {
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`Massage Fenix running on http://localhost:${PORT}`);
+    // Where the staff password comes from (never the password itself): the host's settings win over .env.
+    console.log(!ADMIN_PASSWORD ? 'Staff login is off: ADMIN_PASSWORD is not set'
+      : PASSWORD_FROM_HOST ? "Staff password comes from the host's ADMIN_PASSWORD setting (a .env file is ignored for it)"
+      : 'Staff password comes from the .env file');
     const e = emailSettings();
     console.log(e.on ? `Booking emails go to ${e.to.join(', ')}` : 'Booking emails are off (set them up in the admin’s Emails tab)');
     if (!ADMIN_PASSWORD) console.log('Admin dashboard disabled: set ADMIN_PASSWORD to enable /admin');

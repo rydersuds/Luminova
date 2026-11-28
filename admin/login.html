@@ -15,8 +15,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2613">
-  <link rel="stylesheet" href="/styles.css?v=2613">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2614">
+  <link rel="stylesheet" href="/styles.css?v=2614">
   <style>
     .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
     .login-card {
@@ -36,6 +36,14 @@
     }
     .login-card input:focus { outline: none; border-color: var(--gold); box-shadow: var(--glass-rim), 0 0 0 4px rgba(201, 165, 92, .22); }
     .login-card .btn { width: 100%; margin-top: 4px; }
+    .pw-wrap { position: relative; display: block; }
+    .pw-wrap input { width: 100%; box-sizing: border-box; padding-right: 84px; }
+    .pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+      font: 700 .78rem var(--sans); letter-spacing: .04em; color: var(--heading); background: var(--glass-lite); border: 1px solid var(--glass-edge); }
+    .pw-toggle:hover { border-color: var(--gold); }
+    .pw-toggle:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+    .pw-toggle .pw-hide, .pw-toggle[aria-pressed="true"] .pw-show { display: none; }
+    .pw-toggle[aria-pressed="true"] .pw-hide { display: inline; }
     .login-msg { margin: 0 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--alert-bg); color: var(--alert-ink); font-size: .92rem; }
     .back { display: inline-block; margin-top: 18px; font-size: .9rem; color: var(--ink-soft); text-decoration: none; }
     .back:hover { color: var(--heading); }
@@ -75,7 +83,10 @@
       <!--MESSAGE-->
       <form method="post" action="/admin/login">
         <label>Password
-          <input type="password" name="password" autocomplete="current-password" required autofocus>
+          <span class="pw-wrap">
+            <input type="password" name="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required autofocus>
+            <button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false"><span class="pw-show">Show</span><span class="pw-hide">Hide</span></button>
+          </span>
         </label>
         <button class="btn btn-gold" type="submit">Log in</button>
       </form>
@@ -83,6 +94,19 @@
     </div>
   </main>
   <script>
+    // Show / hide the password.
+    (function () {
+      var btn = document.querySelector('.pw-toggle'), input = document.querySelector('input[name=password]');
+      if (!btn || !input) return;
+      btn.addEventListener('click', function () {
+        var show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', String(show));
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        input.focus();
+      });
+    })();
+
     // Sign in without leaving the page, so a problem shows up as a message instead of
     // just an empty password box. Without JavaScript the form still posts normally.
     (function () {
@@ -95,6 +119,7 @@
         box.textContent = text;
       }
       function busy(on) { button.disabled = on; button.textContent = on ? 'Logging in…' : 'Log in'; }
+      addEventListener('pageshow', function () { busy(false); });
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         busy(true);
@@ -133,6 +158,6 @@
       });
     })();
   </script>
-  <script src="/i18n.js?v=2613"></script>
+  <script src="/i18n.js?v=2614"></script>
 </body>
 </html>

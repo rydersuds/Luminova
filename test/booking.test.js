@@ -167,14 +167,16 @@ test('staff can log in with the form, use the admin, and log out', async () => {
   const forged = { Cookie: session.Cookie.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) };
   assert.equal((await get('/api/admin/bookings', forged)).status, 401);
 
-  // Successful logins never lock anyone out; repeated wrong passwords do.
-  for (let i = 0; i < 12; i++) assert.equal((await form('secret')).headers.get('location'), '/admin?signedin=1');
-  for (let i = 0; i < 10; i++) await form('nope');
-  assert.equal((await form('secret')).headers.get('location'), '/admin/login?locked=1');
+  // There is no lockout: after any number of wrong passwords, the right one still works.
+  for (let i = 0; i < 25; i++) assert.equal((await form('nope')).headers.get('location'), '/admin/login?error=1');
+  assert.equal((await form('secret')).headers.get('location'), '/admin?signedin=1');
 
   const out = await fetch(base + '/admin/logout', { method: 'POST', redirect: 'manual', headers: session });
   assert.equal(out.headers.get('location'), '/admin/login?out=1');
   assert.match(out.headers.get('set-cookie'), /fenix_admin=; .*Max-Age=0/);
+  const again = await form('secret');
+  assert.equal(again.headers.get('location'), '/admin?signedin=1', 'can sign back in after signing out');
+  assert.equal((await get('/admin', { Cookie: again.headers.get('set-cookie').split(';')[0] })).status, 200);
 });
 
 test('admin can cancel a booking, freeing the slot', async () => {
