@@ -256,6 +256,8 @@ setInterval(() => {
 // so changing the password signs everyone out.
 const SESSION_COOKIE = 'fenix_admin';
 const SESSION_HOURS = 12;
+// "Keep me signed in on this computer": a year (browsers cap cookies at about 400 days).
+const REMEMBER_HOURS = 365 * 24;
 const sessionKey = () => crypto.createHash('sha256').update('fenix-session:' + ADMIN_PASSWORD).digest();
 const sign = (data) => crypto.createHmac('sha256', sessionKey()).update(data).digest('base64url');
 // The same keys on a Russian (ЙЦУКЕН) keyboard: typing "hello" with the keyboard set to
@@ -274,8 +276,8 @@ function exactPasswordMatches(pass) {
   const b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
   return crypto.timingSafeEqual(a, b);
 }
-function newSession() {
-  const exp = String(Date.now() + SESSION_HOURS * 3600 * 1000);
+function newSession(hours = SESSION_HOURS) {
+  const exp = String(Date.now() + hours * 3600 * 1000);
   return `${exp}.${sign(exp)}`;
 }
 function validSession(token) {
@@ -660,7 +662,8 @@ async function handle(req, res) {
     if (!passwordMatches(form.password || '')) {
       return wantsJson ? send(res, 401, { error: 'That password didn’t match. Please try again.' }) : redirect(res, '/admin/login?error=1');
     }
-    const cookie = { 'Set-Cookie': sessionCookie(req, newSession(), SESSION_HOURS * 3600), 'Cache-Control': 'no-store' };
+    const hours = form.remember ? REMEMBER_HOURS : SESSION_HOURS;
+    const cookie = { 'Set-Cookie': sessionCookie(req, newSession(hours), hours * 3600), 'Cache-Control': 'no-store' };
     return wantsJson ? send(res, 200, { ok: true }, cookie) : redirect(res, '/admin?signedin=1', cookie);
   }
 

@@ -202,6 +202,26 @@ test('staff can log in with the form, use the admin, and log out', async () => {
   assert.equal((await get('/admin', { Cookie: again.headers.get('set-cookie').split(';')[0] })).status, 200);
 });
 
+test('"Keep me signed in on this computer" lasts a year; without it, 12 hours', async () => {
+  const login = (fields) => fetch(base + '/admin/login', {
+    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password: 'secret', ...fields }),
+  });
+  const maxAge = (res) => Number(/Max-Age=(\d+)/.exec(res.headers.get('set-cookie'))[1]);
+  const plain = await login({});
+  assert.equal(maxAge(plain), 12 * 3600);
+  const kept = await login({ remember: '1' });
+  assert.equal(maxAge(kept), 365 * 24 * 3600);
+  const session = { Cookie: kept.headers.get('set-cookie').split(';')[0] };
+  assert.equal((await get('/admin', session)).status, 200);
+  // The cookie's own expiry matches: still valid well past 12 hours.
+  const exp = Number(session.Cookie.split('=')[1].split('.')[0]);
+  assert.ok(exp - Date.now() > 300 * 24 * 3600 * 1000);
+  // Logging out on that computer ends it.
+  const out = await fetch(base + '/admin/logout', { method: 'POST', redirect: 'manual', headers: session });
+  assert.match(out.headers.get('set-cookie'), /fenix_admin=; .*Max-Age=0/);
+});
+
 test('admin can cancel a booking, freeing the slot', async () => {
   const { bookings } = await (await get(`/api/admin/bookings?from=${date}&to=${date}`, auth)).json();
   const b = bookings.find((x) => x.time === '10:00' && x.status === 'confirmed');

@@ -15,8 +15,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2623">
-  <link rel="stylesheet" href="/styles.css?v=2623">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2625">
+  <link rel="stylesheet" href="/styles.css?v=2625">
   <style>
     .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
     .login-card {
@@ -45,6 +45,10 @@
     .pw-toggle .pw-hide, .pw-toggle[aria-pressed="true"] .pw-show { display: none; }
     .pw-warn { margin: -4px 0 0; padding: 8px 12px; border-radius: 10px; font-size: .88rem; background: var(--gold-soft); color: var(--heading); }
     .pw-warn[hidden] { display: none; }
+    .login-card label.remember { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; cursor: pointer; }
+    .login-card .remember input { width: 18px; height: 18px; margin: 2px 0 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; accent-color: var(--gold); flex: none; }
+    .login-card .remember input:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; box-shadow: none; }
+    .remember small { display: block; font-weight: 400; font-size: .8rem; opacity: .75; margin-top: 2px; }
     .pw-toggle[aria-pressed="true"] .pw-hide { display: inline; }
     .login-msg { margin: 0 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--alert-bg); color: var(--alert-ink); font-size: .92rem; }
     .back { display: inline-block; margin-top: 18px; font-size: .9rem; color: var(--ink-soft); text-decoration: none; }
@@ -91,6 +95,7 @@
           </span>
         </label>
         <p class="pw-warn" id="pw-warn" role="status" hidden></p>
+        <label class="remember"><input type="checkbox" name="remember" value="1"> <span>Keep me signed in on this computer<small>Only on the studio&rsquo;s own computer. Log out to end it.</small></span></label>
         <button class="btn btn-gold" type="submit">Log in</button>
       </form>
       <a class="back" href="/">← Back to the website</a>
@@ -153,7 +158,7 @@
         fetch('/admin/login', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-          body: new URLSearchParams({ password: input.value }).toString(),
+          body: new URLSearchParams(Object.assign({ password: input.value }, form.elements.remember && form.elements.remember.checked ? { remember: '1' } : {})).toString(),
         }).then(function (r) {
           var type = r.headers.get('content-type') || '';
           if (type.indexOf('application/json') !== -1) return r.json().then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
