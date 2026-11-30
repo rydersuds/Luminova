@@ -5,6 +5,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const config = require('./config');
@@ -25,7 +26,27 @@ try {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+// Where appointments, email settings, hours and time off are kept. Unless DATA_DIR says
+// otherwise, that's a "massagefenix-data" folder in the hosting account's home folder: outside
+// the site's own folder, so replacing the site's files on an update (GitHub, re-uploading)
+// can never delete it. Older versions kept it in the site's "data" folder; it's copied over
+// automatically the first time (see moveOldDatabase).
+const OLD_DATA_DIR = path.join(__dirname, 'data');
+function chooseDataDir() {
+  if (process.env.DATA_DIR) return { dir: process.env.DATA_DIR, where: 'set by DATA_DIR' };
+  try {
+    const dir = path.join(os.homedir(), 'massagefenix-data');
+    const rel = path.relative(__dirname, dir);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error('the home folder is the site folder');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.accessSync(dir, fs.constants.W_OK);
+    return { dir, where: 'outside the site folder, safe from updates' };
+  } catch (err) {
+    return { dir: OLD_DATA_DIR, where: `INSIDE the site folder (${err.message}): an update that replaces the folder would delete it. Set DATA_DIR to a folder outside it` };
+  }
+}
+const DATA_PLACE = chooseDataDir();
+const DATA_DIR = DATA_PLACE.dir;
 const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
 // Email for new bookings: an SMTP account to send from, and who to tell. Set in the admin's
@@ -45,7 +66,25 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // ---------- Database ----------
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const db = new DatabaseSync(path.join(DATA_DIR, 'bookings.db'));
+const DB_FILE = path.join(DATA_DIR, 'bookings.db');
+// A complete, consistent copy of a database (including anything still in its -wal file).
+function copyDatabase(from, to) {
+  const tmp = to + '.partial';
+  fs.rmSync(tmp, { force: true });
+  from.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+  fs.renameSync(tmp, to);
+}
+// First start after the move: bring the bookings over from the site's old "data" folder.
+// The old copy is left where it is, untouched.
+let movedFrom = '';
+function moveOldDatabase() {
+  const oldFile = path.join(OLD_DATA_DIR, 'bookings.db');
+  if (path.resolve(DATA_DIR) === path.resolve(OLD_DATA_DIR) || fs.existsSync(DB_FILE) || !fs.existsSync(oldFile)) return;
+  const old = new DatabaseSync(oldFile);
+  try { copyDatabase(old, DB_FILE); movedFrom = oldFile; } finally { old.close(); }
+}
+moveOldDatabase();
+const db = new DatabaseSync(DB_FILE);
 db.exec(`
   PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS bookings (
@@ -792,9 +831,29 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// Daily backups in DATA_DIR/backups (one per day, the last 30 kept), in case anything ever goes wrong.
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+function backupDatabase() {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const file = path.join(BACKUP_DIR, `bookings-${new Date().toISOString().slice(0, 10)}.db`);
+    if (!fs.existsSync(file)) copyDatabase(db, file);
+    const all = fs.readdirSync(BACKUP_DIR).filter((f) => /^bookings-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+    for (const f of all.slice(0, -30)) fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
+  } catch (err) {
+    console.error('Backup failed:', err.message);
+  }
+}
+
+// Runs however the site is started (npm start, or a host's own Node runner).
+backupDatabase();
+setInterval(backupDatabase, 6 * 3600 * 1000).unref();
+
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`Massage Fenix running on http://localhost:${PORT}`);
+    console.log(`Bookings and settings are stored in ${DATA_DIR} (${DATA_PLACE.where})`);
+    if (movedFrom) console.log(`Copied the existing bookings and settings over from ${movedFrom} (the old copy is left in place)`);
     // Where the staff password comes from (never the password itself): the host's settings win over .env.
     console.log(!ADMIN_PASSWORD ? 'Staff login is off: ADMIN_PASSWORD is not set'
       : PASSWORD_FROM_HOST ? "Staff password comes from the host's ADMIN_PASSWORD setting (a .env file is ignored for it)"

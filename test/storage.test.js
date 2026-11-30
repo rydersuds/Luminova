@@ -1,0 +1,86 @@
+// Bookings and settings must survive updates that replace the site's folder.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const repo = path.join(__dirname, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fenix-storage-'));
+const home = path.join(tmp, 'home'); // the hosting account's home folder
+const site = path.join(home, 'site'); // the website folder that updates replace
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+function copySite() {
+  fs.rmSync(site, { recursive: true, force: true });
+  fs.mkdirSync(site, { recursive: true });
+  for (const f of ['server.js', 'config.js', 'mailer.js', 'package.json', 'public', 'admin']) {
+    fs.cpSync(path.join(repo, f), path.join(site, f), { recursive: true });
+  }
+}
+
+let port = 3600 + Math.floor(Math.random() * 300);
+async function run(env, fn) {
+  port += 1;
+  const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
+    cwd: site,
+    env: { PATH: process.env.PATH, HOME: home, PORT: String(port), ADMIN_PASSWORD: 'secret', SMTP_HOST: '', NOTIFY_WEBHOOK_URL: '', ...env },
+  });
+  let log = '';
+  proc.stdout.on('data', (d) => { log += d; });
+  proc.stderr.on('data', (d) => { log += d; });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100 && !/running on/.test(log); i++) await new Promise((r) => setTimeout(r, 50));
+  try { return await fn(base, () => log); } finally { proc.kill(); await new Promise((r) => proc.on('exit', r)); }
+}
+const auth = { Authorization: 'Basic ' + Buffer.from('admin:secret').toString('base64') };
+
+function nextWeekday(dow) {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + 3);
+  while (d.getUTCDay() !== dow) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+const date = nextWeekday(4);
+const refs = async (base) => (await (await fetch(`${base}/api/admin/bookings?from=${date}&to=${date}`, { headers: auth })).json()).bookings.map((b) => b.ref);
+const emailTo = async (base) => (await (await fetch(`${base}/api/admin/email`, { headers: auth })).json()).to;
+
+test('bookings and email settings survive an update that replaces the site folder', async () => {
+  copySite();
+  // An older install: everything in the site's own "data" folder.
+  const ref = await run({ DATA_DIR: path.join(site, 'data') }, async (base) => {
+    const res = await fetch(base + '/api/bookings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service: 'therapeutic', duration: 60, date, time: '11:00', name: 'Kept Client', phone: '403 555 0199', email: 'kept@example.com' }),
+    });
+    assert.equal(res.status, 201);
+    const saved = await fetch(base + '/api/admin/email', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', ...auth },
+      body: JSON.stringify({ to: 'info@example.com', service: 'brevo', user: 'info@example.com', pass: 'xkeysib-' + 'a'.repeat(40) }),
+    });
+    assert.ok(saved.ok, await saved.text());
+    return (await res.json()).ref;
+  });
+
+  // The update arrives (no DATA_DIR): the bookings move outside the site folder by themselves.
+  await run({}, async (base, log) => {
+    assert.deepEqual(await refs(base), [ref]);
+    assert.deepEqual(await emailTo(base), ['info@example.com']);
+    assert.match(log(), /outside the site folder, safe from updates/);
+    assert.match(log(), /Copied the existing bookings/);
+  });
+  const safe = path.join(home, 'massagefenix-data');
+  assert.ok(fs.existsSync(path.join(safe, 'bookings.db')));
+  assert.ok(fs.existsSync(path.join(site, 'data', 'bookings.db')), 'the old copy is left in place');
+  assert.equal(fs.readdirSync(path.join(safe, 'backups')).filter((f) => /^bookings-.*\.db$/.test(f)).length, 1, 'a daily backup is made');
+
+  // A later update wipes and re-uploads the whole site folder: nothing is lost.
+  copySite();
+  assert.ok(!fs.existsSync(path.join(site, 'data')));
+  await run({}, async (base, log) => {
+    assert.deepEqual(await refs(base), [ref]);
+    assert.deepEqual(await emailTo(base), ['info@example.com']);
+    assert.doesNotMatch(log(), /Copied the existing bookings/);
+  });
+});

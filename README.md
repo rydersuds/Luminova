@@ -17,7 +17,7 @@ ADMIN_PASSWORD=choose-a-strong-password npm start
 | `PORT` | Port to listen on (default `3000`). |
 | `ADMIN_PASSWORD` | The staff password. Turns on the admin; it's disabled when this is unset. Can be set in a private `.env` file in the project folder (see `.env.example`); `.env` is in `.gitignore` and never committed. |
 | `COOKIE_SECURE` | Set to `1` when the site is served over HTTPS (or use `TRUST_PROXY=1` behind an HTTPS proxy) so the login cookie is marked Secure. |
-| `DATA_DIR` | Where the SQLite database is stored (default `./data`). Use a persistent disk in production. |
+| `DATA_DIR` | Where the SQLite database is stored (default: `massagefenix-data` in the home folder, outside the site). Use a persistent disk in production. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `NOTIFY_EMAIL` | Optional. Email each new booking (simpler: the admin's Emails tab); see "Booking emails" below. `SMTP_FROM` optionally sets the sender (default: `SMTP_USER`); `SITE_URL` adds an admin link. |
 | `NOTIFY_WEBHOOK_URL` | Optional. Each new booking is POSTed here as JSON with a `text` summary. This works with Slack, or with Zapier or Make to forward bookings by email or SMS. |
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy so rate limiting uses the real client IP. |
@@ -79,21 +79,18 @@ SITE_URL=https://massagecalgary.ca
 
 Any host that runs a long-lived Node process and has a persistent disk will work, such as Render, Railway, Fly.io or a small VPS. Serve it over HTTPS so the staff password travels encrypted. The site needs Node running `npm start`: uploading the files to plain file hosting (cPanel file manager, GitHub Pages, Netlify drop and similar) shows the pages, but staff login and bookings can't work there, and the login page will say so.
 
-### Keep bookings safe across updates (GoDaddy / cPanel)
+### Bookings are kept safe across updates
 
-Appointments, email settings, hours and time off live in one database in `DATA_DIR` (default: the
-`data` folder inside the site). GitHub never has a copy of it, so a push can't change it, but an
-update that deletes or replaces the whole site folder deletes it too. Keep it **outside** the site
-folder so updates can't reach it:
+Appointments, email settings, hours and time off live in one database. It's kept in a
+`massagefenix-data` folder in the hosting account's home folder, **outside** the website's
+folder, so updating the site (GitHub, re-uploading, replacing the folder) can't delete it.
+Older versions kept it in the site's `data` folder; the first start of this version copies it
+over automatically and leaves the old copy in place. The server's log says where it's stored.
 
-1. In cPanel, open **File Manager** and create a folder in your home directory, next to (not inside)
-   the site folder, for example `/home/YOUR-CPANEL-USER/massagefenix-data`.
-2. Open **Setup Node.js App**, click **Stop App**, and move `bookings.db` (and `bookings.db-wal` and
-   `bookings.db-shm` if they're there) from the site's `data` folder into the new folder.
-3. Still in **Setup Node.js App**, under **Environment variables**, add `DATA_DIR` with the full path
-   of the new folder (e.g. `/home/YOUR-CPANEL-USER/massagefenix-data`). Click **Save**, then **Start App**.
-4. Check it: log in, confirm the appointments are there, make a test booking, then do an update the
-   usual way and confirm the test booking and the Emails settings are still there.
+A backup copy is made every day in `massagefenix-data/backups` (the last 30 days are kept).
+To restore one, stop the app, replace `massagefenix-data/bookings.db` with the backup
+(renamed to `bookings.db`), and start the app again.
 
-Environment variables set in cPanel (like `ADMIN_PASSWORD` and `DATA_DIR`) are kept across updates;
+To store it somewhere else, set `DATA_DIR` to a folder outside the website folder.
+Settings made in the host's control panel (like `ADMIN_PASSWORD`) are kept across updates;
 a `.env` file inside the site folder is not if the folder gets replaced.
