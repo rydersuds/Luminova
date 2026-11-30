@@ -78,3 +78,22 @@ SITE_URL=https://massagecalgary.ca
 ## Deploying
 
 Any host that runs a long-lived Node process and has a persistent disk will work, such as Render, Railway, Fly.io or a small VPS. Serve it over HTTPS so the staff password travels encrypted. The site needs Node running `npm start`: uploading the files to plain file hosting (cPanel file manager, GitHub Pages, Netlify drop and similar) shows the pages, but staff login and bookings can't work there, and the login page will say so.
+
+### Keep bookings safe across updates (GoDaddy / cPanel)
+
+Appointments, email settings, hours and time off live in one database in `DATA_DIR` (default: the
+`data` folder inside the site). GitHub never has a copy of it, so a push can't change it, but an
+update that deletes or replaces the whole site folder deletes it too. Keep it **outside** the site
+folder so updates can't reach it:
+
+1. In cPanel, open **File Manager** and create a folder in your home directory, next to (not inside)
+   the site folder, for example `/home/YOUR-CPANEL-USER/massagefenix-data`.
+2. Open **Setup Node.js App**, click **Stop App**, and move `bookings.db` (and `bookings.db-wal` and
+   `bookings.db-shm` if they're there) from the site's `data` folder into the new folder.
+3. Still in **Setup Node.js App**, under **Environment variables**, add `DATA_DIR` with the full path
+   of the new folder (e.g. `/home/YOUR-CPANEL-USER/massagefenix-data`). Click **Save**, then **Start App**.
+4. Check it: log in, confirm the appointments are there, make a test booking, then do an update the
+   usual way and confirm the test booking and the Emails settings are still there.
+
+Environment variables set in cPanel (like `ADMIN_PASSWORD` and `DATA_DIR`) are kept across updates;
+a `.env` file inside the site folder is not if the folder gets replaced.
