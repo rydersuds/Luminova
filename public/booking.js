@@ -63,7 +63,7 @@
   }
   function quote() {
     var price = serviceObj().prices[state.duration];
-    var first = form.elements.firstVisit.checked;
+    var first = state.firstOffer || form.elements.firstVisit.checked;
     var offer = first && offerFits();
     return { price: price, offer: offer, first: first, total: offer ? cfg.firstVisitOffer.price : price };
   }
@@ -99,14 +99,30 @@
     s2.disabled = !(state.date && state.time);
   }
 
+  function offerCovers(s) {
+    var o = cfg.firstVisitOffer;
+    return Boolean(o && o.excludes.indexOf(s.id) === -1 && s.prices[o.duration] > o.price);
+  }
   function renderServices() {
-    var wrap = $('[data-services]');
-    wrap.innerHTML = cfg.services.map(function (s) {
-      return '<label class="bk-option"><input type="radio" name="bk-service" value="' + esc(s.id) + '"><span>' + esc(s.name) + '<small>from ' + money(fromPrice(s)) + '</small></span></label>';
+    var o = cfg.firstVisitOffer;
+    var list = state.firstOffer ? cfg.services.filter(offerCovers) : cfg.services;
+    $('[data-services]').innerHTML = list.map(function (s) {
+      var note = state.firstOffer ? o.duration + ' min · ' + money(o.price) : 'from ' + money(fromPrice(s));
+      return '<label class="bk-option"><input type="radio" name="bk-service" value="' + esc(s.id) + '"><span>' + esc(s.name) + '<small>' + note + '</small></span></label>';
     }).join('');
-    wrap.addEventListener('change', function (e) {
-      if (e.target.name === 'bk-service') selectService(e.target.value);
-    });
+  }
+  $('[data-services]').addEventListener('change', function (e) {
+    if (e.target.name === 'bk-service') selectService(e.target.value);
+  });
+
+  // "Book your first massage": the first-visit path. The massage list shows only what the
+  // offer covers, the length is fixed, and there's no first-visit checkbox (it's implied).
+  var titleEl = document.getElementById('bk-title'), titleText = titleEl ? titleEl.textContent : '';
+  function setFirstOffer(on) {
+    state.firstOffer = on;
+    modal.classList.toggle('is-first-offer', on);
+    if (titleEl) titleEl.textContent = on ? 'Book your first massage' : titleText;
+    if (cfg) renderServices();
   }
 
   function selectService(id) {
@@ -116,7 +132,7 @@
     state.service = id;
     var svc = serviceObj();
     if (svc.durations.indexOf(state.duration) === -1) state.duration = svc.durations.length === 1 ? svc.durations[0] : null;
-    if (state.firstOffer && cfg.firstVisitOffer && svc.prices[cfg.firstVisitOffer.duration]) state.duration = cfg.firstVisitOffer.duration;
+    if (state.firstOffer) state.duration = cfg.firstVisitOffer.duration;
     state.time = null;
     var pills = $('[data-durations]');
     pills.innerHTML = svc.durations.map(function (d) {
@@ -223,7 +239,7 @@
       service: state.service, duration: state.duration, date: state.date, time: state.time,
       name: form.elements.name.value, phone: form.elements.phone.value, email: form.elements.email.value,
       notes: form.elements.notes.value, website: form.elements.website.value,
-      firstVisit: form.elements.firstVisit.checked,
+      firstVisit: Boolean(state.firstOffer || form.elements.firstVisit.checked),
     };
     var errs = clientValidate(data);
     setFieldErrors(errs);
@@ -281,7 +297,7 @@
   }
 
   function restart() {
-    state = { step: 1, service: null, duration: null, date: null, time: null, booking: null };
+    state = { step: 1, service: null, duration: null, date: null, time: null, booking: null, firstOffer: state.firstOffer };
     form.reset();
     setFieldErrors({});
     $$('input[name="bk-service"]').forEach(function (r) { r.checked = false; });
@@ -310,7 +326,7 @@
       syncNext();
     }
     else if (t.matches('[data-ics]')) downloadIcs();
-    else if (t.matches('[data-restart]')) restart();
+    else if (t.matches('[data-restart]')) { setFirstOffer(false); restart(); }
   });
   // Confirm is a plain button, not a form submit: embedded previews often run in frames that
   // block form submission, and a click handler works everywhere. Enter in a field confirms too.
@@ -331,10 +347,10 @@
   function openBooking(serviceId, duration, firstOffer) {
     if (firstOffer) {
       if (cfg) restart();
-      state.firstOffer = true;
-      form.elements.firstVisit.checked = true;
-    } else {
-      state.firstOffer = false; // only "Book your first massage" picks the first-visit length
+      setFirstOffer(true);
+    } else if (state.firstOffer) {
+      setFirstOffer(false); // back to the full list for an ordinary booking
+      if (cfg) restart();
     }
     if (serviceId) {
       if (cfg) { restart(); selectService(serviceId); if (duration) selectDuration(duration); }
