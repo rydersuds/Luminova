@@ -6,16 +6,16 @@
   <meta name="robots" content="noindex">
   <title>Admin — Massage Fenix</title>
   <script>
-    // Dark mode (English) unless light mode (Russian) was chosen; hidden until translated.
-    var t = null;
-    try { t = localStorage.getItem('theme'); } catch (e) { /* storage unavailable */ }
-    if (t !== 'light') document.documentElement.dataset.theme = 'dark';
-    else { document.documentElement.classList.add('i18n-pending'); setTimeout(function () { document.documentElement.classList.remove('i18n-pending'); }, 2500); }
+    // Apply a saved (or system) dark preference before first paint.
+    try {
+      var t = localStorage.getItem('theme');
+      if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark';
+    } catch (e) { /* storage unavailable */ }
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2616">
-  <link rel="stylesheet" href="/styles.css?v=2616">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2617">
+  <link rel="stylesheet" href="/styles.css?v=2617">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -185,9 +185,10 @@
         <img class="brand-logo logo-dark" src="/images/logo-dark.png" alt="" width="400" height="262">
       </a>
       <span class="admin-tag">Admin</span>
-      <input class="theme-state" type="checkbox" id="theme-toggle" role="switch" aria-label="English">
-      <label class="theme-toggle" for="theme-toggle" title="Русский / English" data-i18n-skip>
-        <span class="lang-opt lang-ru" lang="ru">Русский</span><span class="lang-opt lang-en" lang="en">English</span>
+      <input class="theme-state" type="checkbox" id="theme-toggle" role="switch" aria-label="Dark mode">
+      <label class="theme-toggle" for="theme-toggle" title="Switch between light and dark mode">
+        <svg class="i-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></g></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z" fill="currentColor"/></svg>
       </label>
       <a class="btn btn-outline-navy btn-small view-site" href="/">View site</a>
       <form class="logout" method="post" action="/admin/logout"><button class="btn btn-gold btn-small" type="submit">Log out</button></form>
@@ -293,7 +294,7 @@
             </select>
           </label>
         </div>
-        <div class="email-help" id="email-help" data-i18n-skip></div>
+        <div class="email-help" id="email-help"></div>
         <div class="rules">
           <label>Send from (email account)
             <input name="user" type="text" autocomplete="off" placeholder="you@gmail.com">
@@ -554,23 +555,13 @@
       other: { host: '', port: 465, pass: 'Password', placeholder: 'info@massagecalgary.ca',
         help: 'For an address on your own domain (like info@massagecalgary.ca), use the <b>outgoing mail (SMTP)</b> details your email or web host gives you: usually the full email address and its password, server <i>mail.yourdomain</i>, port 465.' },
     };
-    // The same help in Russian (light mode); the rest of the page is translated by /i18n.js.
-    const HELP_RU = {
-      brevo: '<b>Как подключить Brevo</b> (бесплатный аккаунт на <a href="https://www.brevo.com" target="_blank" rel="noopener">brevo.com</a>):<ol><li><b>Подтвердите адрес:</b> в Brevo нажмите на своё имя (справа вверху) → <b>Senders, Domains &amp; Dedicated IPs</b> → <b>Senders</b> → <b>Add sender</b>, введите свой адрес и перейдите по ссылке из письма Brevo.</li><li><b>Создайте API-ключ:</b> нажмите на своё имя → <b>SMTP &amp; API</b> → вкладка <b>API Keys</b> → <b>Generate a new API key</b>, назовите его «Website» и скопируйте (он начинается с <i>xkeysib-</i>).</li><li><b>Разрешите доступ сайту:</b> нажмите на своё имя → <b>Security</b> → <b>Authorised IPs</b> и отключите блокировку неизвестных IP-адресов (если такой пункт есть).</li><li>Заполните поля ниже и нажмите «Сохранить».</li></ol>',
-      gmail: '<b>Для Gmail нужен пароль приложения</b> (обычный пароль не подойдёт):<ol><li>Войдите в аккаунт Gmail и включите <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener">двухэтапную проверку</a>.</li><li>Откройте <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Пароли приложений</a>, введите «Website» и нажмите «Создать».</li><li>Скопируйте 16-значный пароль в поле ниже.</li></ol>',
-      outlook: 'Укажите адрес и пароль Outlook / Hotmail (или <b>пароль приложения</b>, если включена двухэтапная проверка).<br><b>Внимание:</b> Microsoft отключает вход по паролю для отправки писем с сайтов, поэтому подключение может не сработать. Если тест не пройдёт, проще всего <b>отправлять через бесплатный аккаунт Gmail</b> (выберите Gmail выше): письма всё равно могут приходить <i>на</i> ваш адрес Microsoft.',
-      m365: 'Укажите полный адрес и его пароль. Возможно, администратору Microsoft 365 нужно включить <b>Authenticated SMTP</b> для этого ящика.<br><b>Внимание:</b> Microsoft отключает вход по паролю для отправки писем с сайтов, поэтому подключение может не сработать. Если тест не пройдёт, проще всего <b>отправлять через бесплатный аккаунт Gmail</b> (выберите Gmail выше): письма всё равно могут приходить <i>на</i> ваш адрес Microsoft.',
-      yahoo: '<b>Для Yahoo нужен пароль приложения:</b> в настройках безопасности Yahoo выберите «Generate app password» и вставьте его ниже.',
-      icloud: '<b>Для iCloud нужен пароль для приложения:</b> создайте его на account.apple.com в разделе «Вход и безопасность» и вставьте ниже.',
-      other: 'Для адреса на вашем домене (например, info@massagecalgary.ca) используйте настройки <b>исходящей почты (SMTP)</b> от вашего почтового сервиса или хостинга: обычно это полный адрес и его пароль, сервер <i>mail.вашдомен</i>, порт 465.',
-    };
     const providerFor = (host) => Object.keys(PROVIDERS).find((k) => k !== 'other' && PROVIDERS[k].host === host) || 'other';
     const userLabel = $('#email-form input[name=user]').closest('label').firstChild;
     const ef = $('#email-form');
     let emailSaved = null;
     function showProvider() {
       const pr = PROVIDERS[ef.provider.value];
-      $('#email-help').innerHTML = window.FenixI18n && FenixI18n.lang === 'ru' ? HELP_RU[ef.provider.value] : pr.help;
+      $('#email-help').innerHTML = pr.help;
       $('#pass-label').textContent = pr.pass;
       userLabel.textContent = pr.user || 'Send from (email account)';
       ef.pass.type = ef.provider.value === 'brevo' ? 'text' : 'password';
@@ -593,7 +584,6 @@
       ef.pass.placeholder = e.hasPassword ? 'Saved (leave blank to keep it)' : (ef.provider.value === 'brevo' ? 'xkeysib-…' : '');
     }
     ef.provider.addEventListener('change', showProvider);
-    document.addEventListener('fenix:lang', () => { $('#email-help').innerHTML = FenixI18n.lang === 'ru' ? HELP_RU[ef.provider.value] : PROVIDERS[ef.provider.value].help; });
     async function loadEmail() { try { renderEmail(await api('/api/admin/email')); } catch (err) { $('#email-state').textContent = err.message; } }
     $('#email-save').addEventListener('click', async () => {
       const msg = $('#email-form-msg'), btn = $('#email-save');
@@ -637,6 +627,5 @@
     }));
 
   </script>
-  <script src="/i18n.js?v=2616"></script>
 </body>
 </html>
