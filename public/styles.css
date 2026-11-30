@@ -380,6 +380,7 @@ img.logo-dark { display: none; }
 .special p { margin: .4em 0 0; font-size: .92rem; }
 .specials .btn { width: 100%; margin-top: 22px; }
 .specials .special .special-book { width: auto; margin-top: 12px; }
+.special .special-until { font-size: .8rem; font-style: italic; opacity: .8; }
 .is-first-offer .bk-check, .is-first-offer .bk-durations-wrap, .is-first-offer .bk-package { display: none !important; }
 
 /* Prices inside the booking panel */

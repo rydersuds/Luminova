@@ -209,7 +209,7 @@
     $('[data-summary]').innerHTML = '<span class="bk-summary-main"><strong>' + esc(svc.name) + '</strong> · ' + state.duration + ' min<br>' +
       fmtLong(state.date) + ' at <strong>' + fmtTime(state.time) + '</strong></span>' +
       '<span class="bk-price">' + (q.offer ? '<s>' + money(q.price) + '</s> ' : '') + '<strong>' + money(q.total) + '</strong>' +
-      (q.offer ? '<small>First-visit price</small>'
+      (q.offer ? '<small>First-visit price · valid until Jan 31, 2027</small>'
         : q.first ? '<small>The first-visit price is for ' + cfg.firstVisitOffer.duration + '-minute sessions (not hot &amp; cold stone)</small>'
         : '<small>Paid at the studio</small>') + '</span>';
   }
