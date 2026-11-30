@@ -93,3 +93,31 @@ test('bookings and email settings survive an update that replaces the site folde
   assert.ok(left.includes('bookings-2020-02-01.db'), 'monthly backups are kept forever');
   assert.ok(left.includes(`bookings-${recent}.db`), 'recent daily backups are kept');
 });
+
+test('the staff password can be kept in settings.env in the data folder, safe from updates', async () => {
+  copySite();
+  const safe = path.join(home, 'massagefenix-data');
+  fs.mkdirSync(safe, { recursive: true });
+  // As typed in a web file editor: a byte-order mark and Windows line endings are fine.
+  fs.writeFileSync(path.join(safe, 'settings.env'), '﻿# Staff password\r\nADMIN_PASSWORD=From-File-42\r\n');
+  const login = (base, password) => fetch(base + '/admin/login', {
+    method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password }),
+  });
+  await run({ ADMIN_PASSWORD: undefined }, async (base, log) => {
+    assert.equal((await login(base, 'From-File-42')).headers.get('location'), '/admin?signedin=1');
+    assert.equal((await login(base, 'secret')).headers.get('location'), '/admin/login?error=1');
+    assert.match(log(), /Staff password comes from .*massagefenix-data.*settings\.env/);
+  });
+  // It wins over an old .env left in the site folder; the host's own setting wins over both.
+  fs.writeFileSync(path.join(site, '.env'), 'ADMIN_PASSWORD=old-one\n');
+  await run({ ADMIN_PASSWORD: undefined }, async (base) => {
+    assert.equal((await login(base, 'From-File-42')).headers.get('location'), '/admin?signedin=1');
+    assert.equal((await login(base, 'old-one')).headers.get('location'), '/admin/login?error=1');
+  });
+  await run({ ADMIN_PASSWORD: 'host-setting' }, async (base) => {
+    assert.equal((await login(base, 'host-setting')).headers.get('location'), '/admin?signedin=1');
+    assert.equal((await login(base, 'From-File-42')).headers.get('location'), '/admin/login?error=1');
+  });
+  fs.rmSync(path.join(safe, 'settings.env'));
+});

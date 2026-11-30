@@ -11,19 +11,31 @@ const { DatabaseSync } = require('node:sqlite');
 const config = require('./config');
 const { sendMail } = require('./mailer');
 
-// Private settings (like ADMIN_PASSWORD) can live in a .env file next to this one, as NAME=value
-// lines. It is listed in .gitignore so it never reaches GitHub. Real environment variables win.
+// Private settings (like ADMIN_PASSWORD) as NAME=value lines, never in GitHub. In order, the
+// first one to set a value wins:
+//   1. the host's environment variables (e.g. cPanel's Setup Node.js App);
+//   2. settings.env in the data folder (massagefenix-data in the home folder, or DATA_DIR),
+//      which updates to the site can't touch, so it's the place to keep the password;
+//   3. a .env file next to this one (listed in .gitignore).
 const PASSWORD_FROM_HOST = process.env.ADMIN_PASSWORD !== undefined;
-try {
-  for (const line of fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!m || line.trim().startsWith('#')) continue;
-    const value = m[2].replace(/^(['"])(.*)\1$/, '$2');
-    if (process.env[m[1]] === undefined) process.env[m[1]] = value;
+let passwordFile = '';
+function loadEnvFile(file) {
+  try {
+    for (const line of fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (!m || line.trim().startsWith('#')) continue;
+      const value = m[2].replace(/^(['"])(.*)\1$/, '$2');
+      if (process.env[m[1]] === undefined) {
+        process.env[m[1]] = value;
+        if (m[1] === 'ADMIN_PASSWORD') passwordFile = file;
+      }
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error(`Could not read ${file}:`, err.message);
   }
-} catch (err) {
-  if (err.code !== 'ENOENT') console.error('Could not read .env:', err.message);
 }
+loadEnvFile(path.join(process.env.DATA_DIR || path.join(os.homedir(), 'massagefenix-data'), 'settings.env'));
+loadEnvFile(path.join(__dirname, '.env'));
 
 const PORT = Number(process.env.PORT) || 3000;
 // Where appointments, email settings, hours and time off are kept. Unless DATA_DIR says
@@ -861,8 +873,8 @@ if (require.main === module) {
     if (movedFrom) console.log(`Copied the existing bookings and settings over from ${movedFrom} (the old copy is left in place)`);
     // Where the staff password comes from (never the password itself): the host's settings win over .env.
     console.log(!ADMIN_PASSWORD ? 'Staff login is off: ADMIN_PASSWORD is not set'
-      : PASSWORD_FROM_HOST ? "Staff password comes from the host's ADMIN_PASSWORD setting (a .env file is ignored for it)"
-      : 'Staff password comes from the .env file');
+      : PASSWORD_FROM_HOST ? "Staff password comes from the host's ADMIN_PASSWORD setting (settings files are ignored for it)"
+      : `Staff password comes from ${passwordFile}`);
     const e = emailSettings();
     console.log(e.on ? `Booking emails go to ${e.to.join(', ')}` : 'Booking emails are off (set them up in the admin’s Emails tab)');
     if (!ADMIN_PASSWORD) console.log('Admin dashboard disabled: set ADMIN_PASSWORD to enable /admin');
