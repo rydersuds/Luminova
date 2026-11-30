@@ -327,10 +327,10 @@ const realBooker = html.slice(start, end).replace('<div class="booker" data-book
 html = html.slice(0, start) + realBooker + booker + html.slice(end);
 
 html = html
-  .replace('<link rel="stylesheet" href="fonts/fonts.css?v=2622">', () => `<style>\n${fontCss}\n</style>`)
-  .replace('<link rel="stylesheet" href="styles.css?v=2622">', () => `<style>\n${read('styles.css')}\n${css}\n${mapCss}</style>`)
-  .replace('<script src="script.js?v=2622"></script>', () => `<script>window.STUDIO_HOURS = ${JSON.stringify(config.hours)};</script>\n<!--DEMO-BACKEND-->\n<script>\n${inline(read('script.js'))}\n</script>`)
-  .replace('<script src="booking.js?v=2622"></script>', () => `<script>\n${inline(read('booking.js'))}\n</script>`)
+  .replace('<link rel="stylesheet" href="fonts/fonts.css?v=2623">', () => `<style>\n${fontCss}\n</style>`)
+  .replace('<link rel="stylesheet" href="styles.css?v=2623">', () => `<style>\n${read('styles.css')}\n${css}\n${mapCss}</style>`)
+  .replace('<script src="script.js?v=2623"></script>', () => `<script>window.STUDIO_HOURS = ${JSON.stringify(config.hours)};</script>\n<!--DEMO-BACKEND-->\n<script>\n${inline(read('script.js'))}\n</script>`)
+  .replace('<script src="booking.js?v=2623"></script>', () => `<script>\n${inline(read('booking.js'))}\n</script>`)
   // Map and directions point at Google; the preview shows a drawn map instead.
   .replace(/<div class="map">[\s\S]*?<\/div>/, () => mapSvg)
   .replace(/\s*<a class="btn btn-outline-navy" href="https:\/\/www\.google\.com\/maps\/dir\/[^"]*">Get directions<\/a>/, '')
@@ -406,14 +406,14 @@ let admin = fs.readFileSync(path.join(__dirname, '..', 'admin', 'index.html'), '
 // Admin pages share the website's stylesheet; inline it (plus fonts) and drop scripts.
 const sitePage = (html) => inlineImages(html)
   .replace(/\s*<!--FILE-NOTICE-->[\s\S]*?<!--\/FILE-NOTICE-->/, '')
-  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2622">', () => `<style>\n${fontCss}\n</style>`)
-  .replace('<link rel="stylesheet" href="/styles.css?v=2622">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
+  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2623">', () => `<style>\n${fontCss}\n</style>`)
+  .replace('<link rel="stylesheet" href="/styles.css?v=2623">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
   .replace(/<script>[\s\S]*?<\/script>/g, '')
   .replace(/href="\/"/g, 'href="#"');
 const sitePageKeepScripts = (page) => inlineImages(page)
   .replace(/\s*<!--FILE-NOTICE-->[\s\S]*?<!--\/FILE-NOTICE-->/, '')
-  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2622">', () => `<style>\n${fontCss}\n</style>`)
-  .replace('<link rel="stylesheet" href="/styles.css?v=2622">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
+  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2623">', () => `<style>\n${fontCss}\n</style>`)
+  .replace('<link rel="stylesheet" href="/styles.css?v=2623">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
   .replace(/href="\/"/g, 'href="#"');
 admin = sitePageKeepScripts(admin)
   // Help links in the Emails tab point to account pages; the offline preview shows them as plain text.
