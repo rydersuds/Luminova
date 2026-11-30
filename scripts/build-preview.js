@@ -42,8 +42,9 @@ const radio = (name, id, checked, cls = '') => `<input class="d-state${cls ? ' '
 const btn = (forId, cls, text) => `<label class="btn ${cls}" for="${forId}">${text}</label>`;
 
 const money = (n) => '$' + (n % 1 ? n.toFixed(2) : n);
-const pct = config.newClientDiscountPercent;
-const pairs = config.services.flatMap((s) => s.durations.map((d) => ({ s, d, price: s.prices[d], disc: Math.round(s.prices[d] * (100 - pct)) / 100 })));
+const offer = config.firstVisitOffer;
+const offerFits = (s, d) => d === offer.duration && !offer.excludes.includes(s.id) && s.prices[d] > offer.price;
+const pairs = config.services.flatMap((s) => s.durations.map((d) => ({ s, d, price: s.prices[d], disc: offerFits(s, d) ? offer.price : s.prices[d] })));
 const summary = `
   <span class="d-sum">
     ${config.services.map((s) => `<strong class="d-sum-svc d-sum-svc-${s.id}">${esc(s.name)}</strong>`).join('')}
@@ -53,7 +54,7 @@ const summary = `
   </span>
   <span class="bk-price">
     ${pairs.map((x) => `<span class="d-sum-price d-sum-price-${x.s.id}-${x.d}"><strong>${money(x.price)}</strong><small>Paid at the studio</small></span>`).join('')}
-    ${pairs.map((x) => `<span class="d-sum-disc d-sum-disc-${x.s.id}-${x.d}"><s>${money(x.price)}</s> <strong>${money(x.disc)}</strong><small>${pct}% new-client discount</small></span>`).join('')}
+    ${pairs.map((x) => `<span class="d-sum-disc d-sum-disc-${x.s.id}-${x.d}">${x.disc < x.price ? `<s>${money(x.price)}</s> <strong>${money(x.disc)}</strong><small>First-visit price</small>` : `<strong>${money(x.price)}</strong><small>The first-visit price is for ${offer.duration}-minute sessions (not hot &amp; cold stone)</small>`}</span>`).join('')}
   </span>`;
 
 // "Please call" notice for the 5-massage package, copied from the real booking panel.
@@ -104,7 +105,7 @@ const booker = `<div class="booker booker-demo">
               <label class="bk-full">Anything we should know? <span class="bk-muted">(optional)</span>
                 <textarea name="notes" rows="3" placeholder="Areas of focus, injuries, pregnancy, pressure preference…"></textarea>
               </label>
-              <span class="bk-check bk-full"><input type="checkbox" id="d-first"><label for="d-first">This is my first visit to Massage Fenix <em>New clients get ${pct}% off their first session</em></label></span>
+              <span class="bk-check bk-full"><input type="checkbox" id="d-first"><label for="d-first">This is my first visit to Massage Fenix <em>Any 60-minute massage for $80 (except hot &amp; cold stone)</em></label></span>
             </div>
             <p class="bk-muted bk-policy d-fill-hint">Fill in your name, phone and email to confirm.</p>
             <p class="bk-muted bk-policy">Need to cancel or reschedule? Please call <a href="tel:+14037149481">403 714 9481</a> at least 24 hours ahead.</p>
@@ -326,10 +327,10 @@ const realBooker = html.slice(start, end).replace('<div class="booker" data-book
 html = html.slice(0, start) + realBooker + booker + html.slice(end);
 
 html = html
-  .replace('<link rel="stylesheet" href="fonts/fonts.css?v=2619">', () => `<style>\n${fontCss}\n</style>`)
-  .replace('<link rel="stylesheet" href="styles.css?v=2619">', () => `<style>\n${read('styles.css')}\n${css}\n${mapCss}</style>`)
-  .replace('<script src="script.js?v=2619"></script>', () => `<script>window.STUDIO_HOURS = ${JSON.stringify(config.hours)};</script>\n<!--DEMO-BACKEND-->\n<script>\n${inline(read('script.js'))}\n</script>`)
-  .replace('<script src="booking.js?v=2619"></script>', () => `<script>\n${inline(read('booking.js'))}\n</script>`)
+  .replace('<link rel="stylesheet" href="fonts/fonts.css?v=2620">', () => `<style>\n${fontCss}\n</style>`)
+  .replace('<link rel="stylesheet" href="styles.css?v=2620">', () => `<style>\n${read('styles.css')}\n${css}\n${mapCss}</style>`)
+  .replace('<script src="script.js?v=2620"></script>', () => `<script>window.STUDIO_HOURS = ${JSON.stringify(config.hours)};</script>\n<!--DEMO-BACKEND-->\n<script>\n${inline(read('script.js'))}\n</script>`)
+  .replace('<script src="booking.js?v=2620"></script>', () => `<script>\n${inline(read('booking.js'))}\n</script>`)
   // Map and directions point at Google; the preview shows a drawn map instead.
   .replace(/<div class="map">[\s\S]*?<\/div>/, () => mapSvg)
   .replace(/\s*<a class="btn btn-outline-navy" href="https:\/\/www\.google\.com\/maps\/dir\/[^"]*">Get directions<\/a>/, '')
@@ -356,7 +357,7 @@ const sample = [
   [2, '13:30', 'reflexology', 30, 'Sam Patel', false, ''],
   [2, '18:00', 'cupping', 60, 'Riley Novak', false, 'Lower back'],
   [3, '09:30', 'bamboo', 60, 'Casey Brooks', false, ''],
-  [3, '12:00', 'aromatherapy', 90, 'Taylor Singh', true, 'Lavender please'],
+  [3, '12:00', 'aromatherapy', 60, 'Taylor Singh', true, 'Lavender please'],
 ];
 const SAMPLE = {
   bookings: sample.map(([day, time, service, duration, name, firstVisit, notes, status], i) => ({
@@ -376,7 +377,7 @@ const rowsByDay = {};
 let active = 0, hoursBooked = 0, revenue = 0;
 sample.forEach(([d, time, id, dur, name, first, notes, status = 'confirmed'], i) => {
   const x = svcById[id];
-  const total = Math.round(x.prices[dur] * (first ? 100 - pct : 100)) / 100;
+  const total = first && offerFits(x, dur) ? offer.price : x.prices[dur];
   if (status === 'confirmed') { active++; hoursBooked += dur / 60; revenue += total; }
   const startM = toMin(time);
   const email = name.toLowerCase().replace(/[^a-z]+/g, '.') + '@example.com';
@@ -385,7 +386,7 @@ sample.forEach(([d, time, id, dur, name, first, notes, status = 'confirmed'], i)
               <tr class="${status === 'cancelled' ? 'cancelled' : ''}">
                 <td><strong>${fmtTime(startM)}</strong><small>to ${fmtTime(startM + dur)}</small></td>
                 <td>${esc(name)}<small><a href="tel:4035550${100 + i}">403-555-0${100 + i}</a></small><small><a href="mailto:${email}">${email}</a></small></td>
-                <td>${esc(x.name)}<small>${dur} min · <span class="ref">${ref}</span></small><small><strong>${money2(total)}</strong>${first ? ' <span class="badge">First visit −10%</span>' : ''}</small></td>
+                <td>${esc(x.name)}<small>${dur} min · <span class="ref">${ref}</span></small><small><strong>${money2(total)}</strong>${first ? ` <span class="badge">${total < x.prices[dur] ? 'First visit $' + total : 'First visit'}</span>` : ''}</small></td>
                 <td>${esc(notes) || '<small>—</small>'}</td>
                 <td>${status === 'confirmed'
     ? `<input type="checkbox" id="cx-${i}" class="cx" hidden><label class="danger btnlike" for="cx-${i}"><span class="c-yes">Cancel</span><span class="c-undo">Undo</span></label>`
@@ -405,14 +406,14 @@ let admin = fs.readFileSync(path.join(__dirname, '..', 'admin', 'index.html'), '
 // Admin pages share the website's stylesheet; inline it (plus fonts) and drop scripts.
 const sitePage = (html) => inlineImages(html)
   .replace(/\s*<!--FILE-NOTICE-->[\s\S]*?<!--\/FILE-NOTICE-->/, '')
-  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2619">', () => `<style>\n${fontCss}\n</style>`)
-  .replace('<link rel="stylesheet" href="/styles.css?v=2619">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
+  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2620">', () => `<style>\n${fontCss}\n</style>`)
+  .replace('<link rel="stylesheet" href="/styles.css?v=2620">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
   .replace(/<script>[\s\S]*?<\/script>/g, '')
   .replace(/href="\/"/g, 'href="#"');
 const sitePageKeepScripts = (page) => inlineImages(page)
   .replace(/\s*<!--FILE-NOTICE-->[\s\S]*?<!--\/FILE-NOTICE-->/, '')
-  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2619">', () => `<style>\n${fontCss}\n</style>`)
-  .replace('<link rel="stylesheet" href="/styles.css?v=2619">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
+  .replace('<link rel="stylesheet" href="/fonts/fonts.css?v=2620">', () => `<style>\n${fontCss}\n</style>`)
+  .replace('<link rel="stylesheet" href="/styles.css?v=2620">', () => `<style>\n${read('styles.css')}\n${mapCss}</style>`)
   .replace(/href="\/"/g, 'href="#"');
 admin = sitePageKeepScripts(admin)
   // Help links in the Emails tab point to account pages; the offline preview shows them as plain text.

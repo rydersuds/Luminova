@@ -381,11 +381,16 @@ function validateBooking(b) {
   return { errors, value: { service, duration, date, time, name, phone, email, notes, firstVisit } };
 }
 
-// Price for a service and length, with the new-client discount applied to the total.
+// Price for a service and length. A new client's first visit gets the first-visit price when
+// the booking qualifies (right length, not an excluded massage, and cheaper than the regular price).
+function firstVisitApplies(service, duration) {
+  const o = config.firstVisitOffer;
+  return Boolean(o && duration === o.duration && !o.excludes.includes(service.id) && service.prices[duration] > o.price);
+}
 function quote(service, duration, firstVisit) {
   const price = service.prices[duration];
-  const pct = firstVisit ? config.newClientDiscountPercent : 0;
-  return { price, total: Math.round(price * (100 - pct)) / 100, discountPercent: pct };
+  const offer = Boolean(firstVisit && firstVisitApplies(service, duration));
+  return { price, total: offer ? config.firstVisitOffer.price : price, firstVisitOffer: offer };
 }
 
 function newRef() {
@@ -528,7 +533,7 @@ function explainEmailError(err, e) {
 
 function bookingEmail(b, siteUrl) {
   const day = fmtDateLong(b.date);
-  const price = b.firstVisit ? `$${b.total} (first visit, ${b.discountPercent}% off $${b.price})` : `$${b.total}`;
+  const price = b.firstVisitOffer ? `$${b.total} (first-visit price, regular $${b.price})` : b.firstVisit ? `$${b.total} (first visit)` : `$${b.total}`;
   return {
     subject: `New booking: ${b.service}, ${day.replace(/, \d{4}$/, '')} at ${fmtTime12(b.time)} (${b.name})`,
     text: [
@@ -588,7 +593,7 @@ async function handle(req, res) {
       maxDaysAhead: getAvailability().maxDaysAhead,
       today: nowLocal().date,
       currency: config.currency,
-      newClientDiscountPercent: config.newClientDiscountPercent,
+      firstVisitOffer: config.firstVisitOffer,
       services: config.services,
     });
   }
@@ -629,7 +634,7 @@ async function handle(req, res) {
     const booking = {
       ref, service: v.service.name, duration: v.duration, date: v.date, time: v.time,
       name: v.name, phone: v.phone, email: v.email, notes: v.notes,
-      price: q$.price, total: q$.total, firstVisit: v.firstVisit, discountPercent: q$.discountPercent,
+      price: q$.price, total: q$.total, firstVisit: v.firstVisit, firstVisitOffer: q$.firstVisitOffer,
     };
     notify(booking);
     return send(res, 201, booking);

@@ -14,8 +14,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2619">
-  <link rel="stylesheet" href="/styles.css?v=2619">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2620">
+  <link rel="stylesheet" href="/styles.css?v=2620">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -409,7 +409,7 @@
               <tr class="${b.status === 'cancelled' ? 'cancelled' : ''}">
                 <td><strong>${fmtTime(b.time)}</strong><small>to ${fmtTime(b.end)}</small></td>
                 <td>${esc(b.name)}<small><a href="tel:${esc(b.phone)}">${esc(b.phone)}</a></small><small><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></small></td>
-                <td>${esc(b.service_name)}<small>${b.duration} min · <span class="ref">${esc(b.ref)}</span></small>${b.total != null ? `<small><strong>${money(b.total)}</strong>${b.first_visit ? ' <span class="badge">First visit −10%</span>' : ''}</small>` : ''}</td>
+                <td>${esc(b.service_name)}<small>${b.duration} min · <span class="ref">${esc(b.ref)}</span></small>${b.total != null ? `<small><strong>${money(b.total)}</strong>${b.first_visit ? ` <span class="badge">${b.total < b.price ? 'First visit $' + b.total : 'First visit'}</span>` : ''}</small>` : ''}</td>
                 <td>${esc(b.notes) || '<small>—</small>'}</td>
                 <td>${b.status === 'confirmed' ? `<button class="danger" data-cancel="${b.id}" data-name="${esc(b.name)}">Cancel</button>` : '<small>Cancelled</small>'}</td>
               </tr>`).join('')}</tbody>

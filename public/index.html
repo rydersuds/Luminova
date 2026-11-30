@@ -13,8 +13,8 @@
       if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark';
     } catch (e) { /* storage unavailable */ }
   </script>
-  <link rel="stylesheet" href="fonts/fonts.css?v=2619">
-  <link rel="stylesheet" href="styles.css?v=2619">
+  <link rel="stylesheet" href="fonts/fonts.css?v=2620">
+  <link rel="stylesheet" href="styles.css?v=2620">
   <link rel="icon" type="image/png" href="images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="images/logo-mark-180.png">
   <script type="application/ld+json">
@@ -268,8 +268,9 @@
           <aside class="specials" aria-label="Special offers">
             <p class="eyebrow">Specials</p>
             <div class="special">
-              <strong>10% off</strong>
-              <p>Your first session as a new client, any massage. Just tick "first visit" when you book.</p>
+              <strong>$80 <span>first visit</span></strong>
+              <p>New clients: your first 60-minute massage for $80, any type except hot &amp; cold stone.</p>
+              <a class="btn btn-gold btn-small special-book" href="#booking" data-first-visit>Book your first massage</a>
             </div>
             <div class="special">
               <strong>5 for $600 <span>less 10%</span></strong>
@@ -437,7 +438,7 @@
                   <textarea name="notes" rows="3" maxlength="1000" placeholder="Areas of focus, injuries, pregnancy, pressure preference…"></textarea>
                   <small class="bk-err" data-err="notes"></small>
                 </label>
-                <label class="bk-check bk-full"><input type="checkbox" name="firstVisit"> <span>This is my first visit to Massage Fenix <em>New clients get 10% off their first session</em></span></label>
+                <label class="bk-check bk-full"><input type="checkbox" name="firstVisit"> <span>This is my first visit to Massage Fenix <em>Any 60-minute massage for $80 (except hot &amp; cold stone)</em></span></label>
               <label class="bk-hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
               </div>
               <p class="bk-muted bk-policy">Need to cancel or reschedule? Please call <a href="tel:+14037149481">403 714 9481</a> at least 24 hours ahead.</p>
@@ -468,7 +469,7 @@
 
   <a class="mobile-book btn btn-gold" href="#booking">Book an appointment</a>
 
-  <script src="script.js?v=2619"></script>
-  <script src="booking.js?v=2619"></script>
+  <script src="script.js?v=2620"></script>
+  <script src="booking.js?v=2620"></script>
 </body>
 </html>

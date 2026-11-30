@@ -68,8 +68,9 @@
   // ---------- Booking rules (mirrors server.js) ----------
   function findService(id) { return CONFIG.services.filter(function (s) { return s.id === id; })[0]; }
   function quote(svc, duration, first) {
-    var price = svc.prices[duration], pct = first ? CONFIG.newClientDiscountPercent : 0;
-    return { price: price, total: Math.round(price * (100 - pct)) / 100 };
+    var price = svc.prices[duration], o = CONFIG.firstVisitOffer;
+    var offer = first && o && duration === o.duration && o.excludes.indexOf(svc.id) === -1 && price > o.price;
+    return { price: price, total: offer ? o.price : price };
   }
   function availability() {
     var a = demo.data.availability || {};
@@ -111,7 +112,7 @@
     if (p === '/api/__demo/reset') { demo.data = seed(); save(); return json(200, { ok: true }); }
     if (p === '/api/config') {
       var a = availability();
-      return json(200, { timezone: CONFIG.timezone, hours: a.hours, maxDaysAhead: a.maxDaysAhead, today: nowLocal().date, currency: CONFIG.currency, newClientDiscountPercent: CONFIG.newClientDiscountPercent, services: CONFIG.services });
+      return json(200, { timezone: CONFIG.timezone, hours: a.hours, maxDaysAhead: a.maxDaysAhead, today: nowLocal().date, currency: CONFIG.currency, firstVisitOffer: CONFIG.firstVisitOffer, services: CONFIG.services });
     }
     if (p === '/api/availability') {
       var svc = findService(q.get('service')), dur = +q.get('duration');

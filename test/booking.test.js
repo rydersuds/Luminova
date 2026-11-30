@@ -71,18 +71,35 @@ test('booking a slot removes it and its buffer; double-booking is refused', asyn
   assert.equal(again.status, 409);
 });
 
-test('bookings are priced from the price list, with the new-client discount', async () => {
+test('bookings are priced from the price list, with the first-visit price', async () => {
   let res = await post('/api/bookings', { service: 'deep-tissue', duration: 45, date, time: '13:00', ...client });
   let b = await res.json();
   assert.equal(res.status, 201);
   assert.equal(b.price, 80);
   assert.equal(b.total, 80);
 
+  // First visit, 60 minutes: $80. First visit at 90 minutes: regular price. (A day of their own.)
+  const otherVisitor = { 'X-Forwarded-For': '198.51.100.20' }; // keeps these out of this visitor's booking limit
+  const day2 = (() => { const x = new Date(date + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 14); return x.toISOString().slice(0, 10); })();
+  res = await post('/api/bookings', { service: 'relaxation', duration: 60, date: day2, time: '10:00', firstVisit: true, ...client }, otherVisitor);
+  b = await res.json();
+  assert.equal(res.status, 201);
+  assert.deepEqual([b.price, b.total, b.firstVisitOffer], [120, 80, true]);
+  res = await post('/api/bookings', { service: 'cupping', duration: 90, date: day2, time: '12:00', firstVisit: true, ...client }, otherVisitor);
+  b = await res.json();
+  assert.deepEqual([b.price, b.total, b.firstVisitOffer], [180, 180, false]);
+  // Not a first visit: regular price.
+  res = await post('/api/bookings', { service: 'sport', duration: 60, date: day2, time: '15:00', ...client }, otherVisitor);
+  b = await res.json();
+  assert.deepEqual([b.price, b.total, b.firstVisitOffer], [120, 120, false]);
+
+  // Hot & cold stone is excluded from the first-visit price.
   res = await post('/api/bookings', { service: 'stone', duration: 90, date, time: '15:00', firstVisit: true, ...client });
   b = await res.json();
   assert.equal(res.status, 201);
   assert.equal(b.price, 200);
-  assert.equal(b.total, 180);
+  assert.equal(b.total, 200);
+  assert.equal(b.firstVisitOffer, false);
 
   // Hot & cold stone has no 30 min option.
   res = await post('/api/bookings', { service: 'stone', duration: 30, date, time: '17:30', ...client });

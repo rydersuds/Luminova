@@ -56,10 +56,16 @@
   }
   function money(n) { return '$' + (n % 1 ? n.toFixed(2) : String(n)); }
   function fromPrice(svc) { return Math.min.apply(null, svc.durations.map(function (d) { return svc.prices[d]; })); }
+  // Same rule as the server: the first-visit price applies to the offer's length, not excluded massages.
+  function offerFits() {
+    var o = cfg.firstVisitOffer, svc = serviceObj();
+    return Boolean(o && state.duration === o.duration && o.excludes.indexOf(svc.id) === -1 && svc.prices[state.duration] > o.price);
+  }
   function quote() {
     var price = serviceObj().prices[state.duration];
-    var pct = form.elements.firstVisit.checked ? (cfg.newClientDiscountPercent || 0) : 0;
-    return { price: price, pct: pct, total: Math.round(price * (100 - pct)) / 100 };
+    var first = form.elements.firstVisit.checked;
+    var offer = first && offerFits();
+    return { price: price, offer: offer, first: first, total: offer ? cfg.firstVisitOffer.price : price };
   }
   function fmtLong(s) { return fmtDate(s, { weekday: 'long', month: 'long', day: 'numeric' }); }
   function serviceObj() { return cfg.services.filter(function (s) { return s.id === state.service; })[0]; }
@@ -110,6 +116,7 @@
     state.service = id;
     var svc = serviceObj();
     if (svc.durations.indexOf(state.duration) === -1) state.duration = svc.durations.length === 1 ? svc.durations[0] : null;
+    if (state.firstOffer && cfg.firstVisitOffer && svc.prices[cfg.firstVisitOffer.duration]) state.duration = cfg.firstVisitOffer.duration;
     state.time = null;
     var pills = $('[data-durations]');
     pills.innerHTML = svc.durations.map(function (d) {
@@ -185,8 +192,10 @@
     var q = quote();
     $('[data-summary]').innerHTML = '<span class="bk-summary-main"><strong>' + esc(svc.name) + '</strong> · ' + state.duration + ' min<br>' +
       fmtLong(state.date) + ' at <strong>' + fmtTime(state.time) + '</strong></span>' +
-      '<span class="bk-price">' + (q.pct ? '<s>' + money(q.price) + '</s> ' : '') + '<strong>' + money(q.total) + '</strong>' +
-      (q.pct ? '<small>' + q.pct + '% new-client discount</small>' : '<small>Paid at the studio</small>') + '</span>';
+      '<span class="bk-price">' + (q.offer ? '<s>' + money(q.price) + '</s> ' : '') + '<strong>' + money(q.total) + '</strong>' +
+      (q.offer ? '<small>First-visit price</small>'
+        : q.first ? '<small>The first-visit price is for ' + cfg.firstVisitOffer.duration + '-minute sessions (not hot &amp; cold stone)</small>'
+        : '<small>Paid at the studio</small>') + '</span>';
   }
 
   function setFieldErrors(fields) {
@@ -319,7 +328,14 @@
   // ---------- Slide-in booking panel ----------
   // Every "Book" link opens the panel over the current page; "Book this" on a service card
   // also preselects that service. Without JavaScript, #booking falls back to CSS :target.
-  function openBooking(serviceId, duration) {
+  function openBooking(serviceId, duration, firstOffer) {
+    if (firstOffer) {
+      if (cfg) restart();
+      state.firstOffer = true;
+      form.elements.firstVisit.checked = true;
+    } else {
+      state.firstOffer = false; // only "Book your first massage" picks the first-visit length
+    }
     if (serviceId) {
       if (cfg) { restart(); selectService(serviceId); if (duration) selectDuration(duration); }
       else { pendingService = serviceId; pendingDuration = duration; }
@@ -349,7 +365,7 @@
     var opener = e.target.closest('a[href="#booking"], [data-open-booking], [data-book-service]');
     if (opener) {
       e.preventDefault();
-      openBooking(opener.dataset.bookService, Number(opener.dataset.bookDuration) || null);
+      openBooking(opener.dataset.bookService, Number(opener.dataset.bookDuration) || null, opener.hasAttribute('data-first-visit'));
       return;
     }
     if (e.target.closest('[data-close-booking]')) {

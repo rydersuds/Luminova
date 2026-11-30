@@ -35,8 +35,9 @@ module.exports = {
     { id: 'bamboo', name: 'Bamboo massage', prices: { 30: 60, 60: 120, 90: 180 } },
   ],
 
-  // First session for new clients, any massage.
-  newClientDiscountPercent: 10,
+  // New clients' first visit: a 60-minute massage for $80, any type except hot & cold stone.
+  // Ticking "first visit" with another length or hot & cold stone gives the regular price.
+  firstVisitOffer: { price: 80, duration: 60, excludes: ['stone'] },
 };
 
 // Derive the bookable session lengths from the price list.

@@ -104,7 +104,7 @@ test('a new booking emails the studio', async () => {
   assert.match(subject, /^New booking: Therapeutic massage, \w+day, \w+ \d+ at \d+:\d\d [ap]m \(Zoë Client\)$/);
   assert.match(mail.data, /^Reply-To: =\?UTF-8\?B\?[^?]+\?= <zoe@example\.com>$/m, 'replying writes to the client');
   const body = decodeBody(mail.data);
-  for (const bit of ['Zoë Client', '403 555 0199', 'zoe@example.com', 'Therapeutic massage, 60 min', '$108 (first visit, 10% off $120)', 'Left shoulder', booking.ref, 'https://massagecalgary.ca/admin']) {
+  for (const bit of ['Zoë Client', '403 555 0199', 'zoe@example.com', 'Therapeutic massage, 60 min', '$80 (first-visit price, regular $120)', 'Left shoulder', booking.ref, 'https://massagecalgary.ca/admin']) {
     assert.ok(body.includes(bit), `email mentions ${bit}`);
   }
 });

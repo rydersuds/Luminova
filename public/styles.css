@@ -379,6 +379,7 @@ img.logo-dark { display: none; }
 .special strong span { font-size: 1rem; color: #fff; }
 .special p { margin: .4em 0 0; font-size: .92rem; }
 .specials .btn { width: 100%; margin-top: 22px; }
+.specials .special .special-book { width: auto; margin-top: 12px; }
 
 /* Prices inside the booking panel */
 .bk-option span small { display: block; font-weight: 400; font-size: .82rem; color: var(--ink-soft); margin-top: 2px; }
