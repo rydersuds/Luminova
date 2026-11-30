@@ -831,7 +831,8 @@ const server = http.createServer((req, res) => {
   });
 });
 
-// Daily backups in DATA_DIR/backups (one per day, the last 30 kept), in case anything ever goes wrong.
+// Daily backups in DATA_DIR/backups, in case anything ever goes wrong: every day's copy is kept
+// for 90 days, and the copy from the 1st of each month is kept forever.
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 function backupDatabase() {
   try {
@@ -839,7 +840,11 @@ function backupDatabase() {
     const file = path.join(BACKUP_DIR, `bookings-${new Date().toISOString().slice(0, 10)}.db`);
     if (!fs.existsSync(file)) copyDatabase(db, file);
     const all = fs.readdirSync(BACKUP_DIR).filter((f) => /^bookings-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
-    for (const f of all.slice(0, -30)) fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
+    const cutoff = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+    for (const f of all) {
+      const day = f.slice(9, 19); // bookings-YYYY-MM-DD.db
+      if (day < cutoff && !day.endsWith('-01')) fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
+    }
   } catch (err) {
     console.error('Backup failed:', err.message);
   }

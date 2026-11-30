@@ -75,6 +75,11 @@ test('bookings and email settings survive an update that replaces the site folde
   assert.ok(fs.existsSync(path.join(site, 'data', 'bookings.db')), 'the old copy is left in place');
   assert.equal(fs.readdirSync(path.join(safe, 'backups')).filter((f) => /^bookings-.*\.db$/.test(f)).length, 1, 'a daily backup is made');
 
+  // Old backups: daily ones go after 90 days, the 1st of each month is kept forever.
+  const backups = path.join(safe, 'backups');
+  const recent = new Date(Date.now() - 10 * 86400000).toISOString().slice(0, 10);
+  for (const day of ['2020-01-15', '2020-02-01', recent]) fs.writeFileSync(path.join(backups, `bookings-${day}.db`), '');
+
   // A later update wipes and re-uploads the whole site folder: nothing is lost.
   copySite();
   assert.ok(!fs.existsSync(path.join(site, 'data')));
@@ -83,4 +88,8 @@ test('bookings and email settings survive an update that replaces the site folde
     assert.deepEqual(await emailTo(base), ['info@example.com']);
     assert.doesNotMatch(log(), /Copied the existing bookings/);
   });
+  const left = fs.readdirSync(backups);
+  assert.ok(!left.includes('bookings-2020-01-15.db'), 'an old daily backup is trimmed');
+  assert.ok(left.includes('bookings-2020-02-01.db'), 'monthly backups are kept forever');
+  assert.ok(left.includes(`bookings-${recent}.db`), 'recent daily backups are kept');
 });

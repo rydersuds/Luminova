@@ -87,7 +87,8 @@ folder, so updating the site (GitHub, re-uploading, replacing the folder) can't 
 Older versions kept it in the site's `data` folder; the first start of this version copies it
 over automatically and leaves the old copy in place. The server's log says where it's stored.
 
-A backup copy is made every day in `massagefenix-data/backups` (the last 30 days are kept).
+A backup copy is made every day in `massagefenix-data/backups`. Every day's copy is kept for
+90 days, and the copy from the 1st of each month is kept forever.
 To restore one, stop the app, replace `massagefenix-data/bookings.db` with the backup
 (renamed to `bookings.db`), and start the app again.
 
