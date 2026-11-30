@@ -353,17 +353,6 @@ img.logo-dark { display: none; }
 
 /* Prices on service cards */
 .service-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
-/* Each massage's prices: one tile per session length; tapping one books it */
-.service-foot { flex-direction: column; align-items: stretch; }
-.service-prices { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.service-prices a {
-  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px 7px; border-radius: 12px; text-decoration: none;
-  background: var(--glass-lite, var(--cream)); border: 1px solid var(--glass-edge, var(--line)); transition: border-color .15s, background .15s, transform .15s;
-}
-.service-prices a span { font-size: .72rem; letter-spacing: .04em; color: var(--ink-soft); }
-.service-prices a strong { font-family: var(--serif); font-size: 1.12rem; line-height: 1.1; color: var(--heading); }
-.service-prices a:hover, .service-prices a:focus-visible { border-color: var(--gold); background: var(--gold-soft); transform: translateY(-1px); }
-.service-foot .service-book { align-self: flex-start; }
 
 /* Pricing section */
 .price-grid { display: grid; grid-template-columns: 1fr 320px; gap: 24px; align-items: start; }
