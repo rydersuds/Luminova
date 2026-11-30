@@ -14,8 +14,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2625">
-  <link rel="stylesheet" href="/styles.css?v=2625">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2626">
+  <link rel="stylesheet" href="/styles.css?v=2626">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -23,6 +23,9 @@
     .admin-header .header-inner { gap: 14px; }
     .btn-small { padding: .6em 1.2em; font-size: .78rem; }
     .logout { margin: 0; }
+    main.admin .email-confirm { flex-direction: row; align-items: flex-start; gap: 10px; margin: 4px 0 14px; font-size: .95rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--heading); cursor: pointer; }
+    main.admin .email-confirm input { padding: 0; box-shadow: none; width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--gold); }
+    .email-confirm small { display: block; font-size: .85rem; font-weight: 400; color: var(--ink-soft); margin-top: 2px; }
     main.admin { padding: 26px 0 70px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
     main.admin > * { min-width: 0; }
     .admin-header .btn { white-space: nowrap; }
@@ -303,6 +306,7 @@
             <input name="pass" type="password" autocomplete="new-password" placeholder="">
           </label>
         </div>
+        <label class="email-confirm"><input type="checkbox" name="confirmClients" checked> <span>Also email each client a confirmation of their booking<small>Sent to the email they enter when booking. Their replies come to the address above.</small></span></label>
         <div class="rules" id="email-advanced" hidden>
           <label>Mail server (SMTP)
             <input name="host" type="text" autocomplete="off" placeholder="mail.massagecalgary.ca">
@@ -574,7 +578,8 @@
       emailSaved = e;
       const st = $('#email-state');
       st.className = 'email-state' + (e.on ? ' on' : '');
-      st.textContent = e.on ? `✓ On: new bookings are emailed to ${e.to.join(', ')}` : 'Off: no booking emails yet';
+      st.textContent = e.on ? `✓ On: new bookings are emailed to ${e.to.join(', ')}${e.confirmClients ? ', and clients get a confirmation' : ''}` : 'Off: no booking emails yet';
+      ef.confirmClients.checked = e.confirmClients !== false;
       $('#email-off').hidden = e.source !== 'admin';
       ef.to.value = e.to.join(', ');
       ef.user.value = e.user;
@@ -591,7 +596,7 @@
       const say = (t, ok) => { msg.className = 'msg' + (ok === true ? ' ok' : ok === false ? ' err' : ''); msg.textContent = t; };
       btn.disabled = true; say('Saving…');
       try {
-        renderEmail(await api('/api/admin/email', { method: 'PUT', body: JSON.stringify({ service: ef.provider.value === 'brevo' ? 'brevo' : 'smtp', to: ef.to.value, user: ef.user.value, pass: ef.pass.value, host: ef.host.value, port: Number(ef.port.value) }) }));
+        renderEmail(await api('/api/admin/email', { method: 'PUT', body: JSON.stringify({ service: ef.provider.value === 'brevo' ? 'brevo' : 'smtp', to: ef.to.value, user: ef.user.value, pass: ef.pass.value, host: ef.host.value, port: Number(ef.port.value), confirmClients: ef.confirmClients.checked }) }));
         say('Saved. Sending a test email…');
         try {
           const r = await api('/api/admin/email/test', { method: 'POST' });

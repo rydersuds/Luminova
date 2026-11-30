@@ -73,6 +73,8 @@ before(async () => {
 after(() => { server.close(); fake.close(); brevo.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 const decodeBody = (data) => Buffer.from(data.split('\r\n\r\n').slice(1).join('').replace(/\s+/g, ''), 'base64').toString('utf8');
+const decodeWords = (v) => v.replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => Buffer.from(b, 'base64').toString('utf8')).replace(/\r\n /g, '');
+const header = (data, name) => decodeWords((data.split('\r\n\r\n')[0].match(new RegExp(`^${name}: ((?:.*)(?:\\r\\n .*)*)`, 'm')) || [])[1] || '');
 const waitForMail = async (n) => { for (let i = 0; i < 100 && received.length < n; i++) await new Promise((r) => setTimeout(r, 20)); };
 
 function nextWeekday(dow) {
@@ -91,8 +93,9 @@ test('a new booking emails the studio', async () => {
   });
   assert.equal(res.status, 201);
   const booking = await res.json();
-  await waitForMail(1);
-  assert.equal(received.length, 1);
+  assert.equal(booking.confirmationEmail, true, 'the booking page can say a confirmation is on its way');
+  await waitForMail(2);
+  assert.equal(received.length, 2, 'one email to the studio, one to the client');
   const mail = received[0];
   assert.deepEqual(mail.auth, ['', 'bookings@example.com', 'abcdefghijklmnop'], 'logs in, with spaces removed from the app password');
   assert.equal(mail.from, '<bookings@example.com>');
@@ -106,6 +109,20 @@ test('a new booking emails the studio', async () => {
   const body = decodeBody(mail.data);
   for (const bit of ['Zoë Client', '403 555 0199', 'zoe@example.com', 'Therapeutic massage, 60 min', '$80 (first-visit price, regular $120)', 'Left shoulder', booking.ref, 'https://massagecalgary.ca/admin']) {
     assert.ok(body.includes(bit), `email mentions ${bit}`);
+  }
+
+  // The client's confirmation.
+  const conf = received[1];
+  assert.deepEqual(conf.to, ['<zoe@example.com>']);
+  assert.equal(header(conf.data, 'From'), 'Massage Fenix <bookings@example.com>');
+  assert.equal(header(conf.data, 'Reply-To'), 'felix@example.com', 'the client\'s replies go to the studio');
+  assert.match(header(conf.data, 'Subject'), /^Your Massage Fenix appointment is booked: \w+day, \w+ \d+ at \d+:\d\d [ap]m$/);
+  const confBody = decodeBody(conf.data);
+  for (const bit of ['Hi Zoë,', 'Therapeutic massage, 60 min', '70 Elgin Meadows Way SE, Calgary, AB', '$80 (first-visit price), paid at the studio', booking.ref, '403-714-9481']) {
+    assert.ok(confBody.includes(bit), `confirmation mentions ${bit}`);
+  }
+  for (const bit of ['403 555 0199', 'Left shoulder', '/admin']) {
+    assert.ok(!confBody.includes(bit), `confirmation leaves out ${bit}`);
   }
 });
 
@@ -142,7 +159,7 @@ test('staff can set up booking emails in the admin', async () => {
   const ok = await put({ to: 'owner@example.com', user: 'site@example.com', pass: 'abcd efgh', host: 'localhost', port: 587 });
   assert.equal(ok.status, 200);
   const shown = await ok.json();
-  assert.deepEqual(shown, { on: true, source: 'admin', service: 'smtp', to: ['owner@example.com'], host: 'localhost', port: 587, user: 'site@example.com', hasPassword: true });
+  assert.deepEqual(shown, { on: true, source: 'admin', service: 'smtp', to: ['owner@example.com'], host: 'localhost', port: 587, user: 'site@example.com', hasPassword: true, confirmClients: true });
   assert.ok(!JSON.stringify(await (await fetch(base + '/api/admin/email', { headers: auth })).json()).includes('abcdefgh'), 'the password is never sent back');
 
   // Leaving the password blank keeps the saved one (same account).
@@ -165,9 +182,11 @@ test('staff can set up booking emails in the admin', async () => {
   const r = await fetch(base + '/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ service: 'relaxation', duration: 60, date, time: slots[0], name: 'Pat Doe', phone: '403 555 0123', email: 'pat@example.com' }) });
   assert.equal(r.status, 201);
-  await waitForMail(before + 1);
+  await waitForMail(before + 2);
   const mail = received[before];
   assert.deepEqual(mail.to, ['<owner@example.com>', '<second@example.com>'], 'uses the settings saved in the admin');
+  assert.deepEqual(received[before + 1].to, ['<pat@example.com>']);
+  assert.equal(header(received[before + 1].data, 'Reply-To'), 'owner@example.com');
   assert.deepEqual(mail.auth, ['', 'site@example.com', 'abcdefgh']);
   assert.ok(decodeBody(mail.data).includes('https://massagecalgary.ca/admin'));
 
@@ -240,8 +259,26 @@ test('booking emails can go through Brevo (works where hosting blocks email port
   const r = await fetch(base + '/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ service: 'cupping', duration: 60, date, time: slots[0], name: 'Lee Brown', phone: '403 555 0177', email: 'lee@example.com' }) });
   assert.equal(r.status, 201);
-  for (let i = 0; i < 50 && brevoCalls.at(-1) === call; i++) await new Promise((x) => setTimeout(x, 20));
-  const b = brevoCalls.at(-1).body;
+  const at = brevoCalls.indexOf(call);
+  for (let i = 0; i < 100 && brevoCalls.length < at + 3; i++) await new Promise((x) => setTimeout(x, 20));
+  const b = brevoCalls[at + 1].body;
+  const c = brevoCalls[at + 2].body;
+  assert.deepEqual(c.to, [{ email: 'lee@example.com' }]);
+  assert.deepEqual(c.sender, { name: 'Massage Fenix', email: 'felix@outlook.com' });
+  assert.deepEqual(c.replyTo, { email: 'felix@outlook.com' });
+  assert.match(c.subject, /^Your Massage Fenix appointment is booked: /);
+  assert.match(c.textContent, /^Hi Lee,[\s\S]*Cupping \(vacuum\), 60 min/);
+
+  // Unticking "Also email each client a confirmation" stops it; the studio still gets theirs.
+  const off = await put({ ...brevoSettings(''), confirmClients: false });
+  assert.equal((await off.json()).confirmClients, false);
+  const n = brevoCalls.length;
+  const r2 = await fetch(base + '/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ service: 'cupping', duration: 60, date, time: slots.at(-1), name: 'Sam Lin', phone: '403 555 0178', email: 'sam@example.com' }) });
+  assert.equal((await r2.json()).confirmationEmail, false);
+  await new Promise((x) => setTimeout(x, 400));
+  assert.equal(brevoCalls.length, n + 1);
+  assert.match(brevoCalls[n].body.subject, /^New booking: .+ \(Sam Lin\)$/);
   assert.deepEqual(b.replyTo, { name: 'Lee Brown', email: 'lee@example.com' });
   assert.match(b.subject, /^New booking: Cupping \(vacuum\), .+ \(Lee Brown\)$/);
   assert.match(b.textContent, /Lee Brown[\s\S]*403 555 0177[\s\S]*Cupping \(vacuum\), 60 min/);

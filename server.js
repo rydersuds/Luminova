@@ -72,6 +72,8 @@ const ENV_EMAIL = {
   to: (process.env.NOTIFY_EMAIL || '').split(',').map((s) => s.trim()).filter(Boolean),
   // The site's public address, for the admin link in emails. Set, never taken from a booking request.
   siteUrl: (process.env.SITE_URL || '').trim().replace(/\/+$/, ''),
+  // Clients get a confirmation email too, unless CLIENT_EMAILS=0.
+  confirmClients: process.env.CLIENT_EMAILS !== '0',
 };
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -487,7 +489,7 @@ function validateEmailSettings(b, current) {
     if (!key) errors.push('Paste your Brevo API key.');
     else if (/^xsmtpsib-/.test(key)) errors.push('That’s Brevo’s SMTP key. Create an API key instead (it starts with xkeysib-).');
     else if (!/^[\w-]{20,200}$/.test(key)) errors.push('That doesn’t look like a Brevo API key (it starts with xkeysib-).');
-    return { errors, value: { service: 'brevo', host: 'api.brevo.com', port: 443, user, pass: key, to } };
+    return { errors, value: { service: 'brevo', host: 'api.brevo.com', port: 443, user, pass: key, to, confirmClients: b.confirmClients !== false } };
   }
   const host = String(b.host || '').trim().toLowerCase();
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(host) || host.length > 253) errors.push('Enter the mail server (for example smtp.gmail.com).');
@@ -500,15 +502,18 @@ function validateEmailSettings(b, current) {
   if (!pass && current && current.source === 'admin' && current.user === user && current.host === host) pass = current.pass;
   if (!pass) errors.push('Enter the password (for Gmail, an app password).');
   if (pass.length > 200) errors.push('That password is too long.');
-  return { errors, value: { host, port, user, pass, to } };
+  return { errors, value: { host, port, user, pass, to, confirmClients: b.confirmClients !== false } };
 }
 const publicEmailSettings = (e) => ({
   on: e.on, source: e.source, service: e.service || 'smtp', to: e.to || [], host: e.host || '', port: e.port || 465, user: e.user || '', hasPassword: Boolean(e.pass),
+  confirmClients: e.confirmClients !== false,
 });
+// Settings saved before client confirmations existed have no choice stored: they're on.
+const confirmsClients = (e) => e.on && e.confirmClients !== false;
 
 // Brevo's transactional email API (https://developers.brevo.com/reference/sendtransacemail).
 const BREVO_URL = process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email';
-async function sendBrevo(e, { subject, text, replyTo }) {
+async function sendBrevo(e, { subject, text, replyTo, to, senderName }) {
   const addr = (s) => { const m = String(s).match(/^\s*(.*?)\s*<([^<>]+)>\s*$/); return m ? { name: m[1] || undefined, email: m[2] } : { email: String(s).trim() }; };
   let res;
   try {
@@ -516,8 +521,8 @@ async function sendBrevo(e, { subject, text, replyTo }) {
       method: 'POST',
       headers: { 'api-key': e.pass, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
-        sender: { name: 'Massage Fenix website', email: e.user },
-        to: e.to.map((email) => ({ email })),
+        sender: { name: senderName || 'Massage Fenix website', email: e.user },
+        to: (to || e.to).map((email) => ({ email })),
         ...(replyTo ? { replyTo: addr(replyTo) } : {}),
         subject,
         textContent: text,
@@ -604,6 +609,27 @@ function bookingEmail(b, siteUrl) {
     ].join('\n'),
   };
 }
+// The confirmation the client gets. Replies go to the studio.
+function clientEmail(b) {
+  const day = fmtDateLong(b.date);
+  const st = config.studio;
+  const price = b.firstVisitOffer ? `$${b.total} (first-visit price)` : `$${b.total}`;
+  return {
+    subject: `Your ${st.name} appointment is booked: ${day.replace(/, \d{4}$/, '')} at ${fmtTime12(b.time)}`,
+    text: [
+      `Hi ${b.name.split(/\s+/)[0]},`, '',
+      `Thank you for booking with ${st.name}. Your appointment is confirmed:`, '',
+      `Massage:   ${b.service}, ${b.duration} min`,
+      `When:      ${day} at ${fmtTime12(b.time)}`,
+      `Where:     ${st.address}`,
+      `Price:     ${price}, paid at the studio`,
+      `Booking #: ${b.ref}`, '',
+      `Need to change or cancel? Call or text ${st.phone}, or reply to this email.`, '',
+      'See you soon,',
+      st.name,
+    ].join('\n'),
+  };
+}
 async function emailNotify(booking) {
   const e = emailSettings();
   if (!e.on) return;
@@ -611,6 +637,16 @@ async function emailNotify(booking) {
     await sendEmail(e, { replyTo: `${booking.name} <${booking.email}>`, ...bookingEmail(booking, e.siteUrl) });
   } catch (err) {
     console.error('Booking email failed:', explainEmailError(err, e));
+  }
+  if (!confirmsClients(e) || !EMAIL_RE.test(booking.email || '')) return;
+  const fromAddr = (String(e.from).match(/<([^<>]+)>/) || [])[1] || e.from;
+  try {
+    await sendEmail(e, {
+      to: [booking.email], from: `${config.studio.name} <${fromAddr}>`, senderName: config.studio.name,
+      replyTo: e.to[0], ...clientEmail(booking),
+    });
+  } catch (err) {
+    console.error('Client confirmation email failed:', explainEmailError(err, e));
   }
 }
 
@@ -690,7 +726,7 @@ async function handle(req, res) {
       price: q$.price, total: q$.total, firstVisit: v.firstVisit, firstVisitOffer: q$.firstVisitOffer,
     };
     notify(booking);
-    return send(res, 201, booking);
+    return send(res, 201, { ...booking, confirmationEmail: confirmsClients(emailSettings()) });
   }
 
   // Admin

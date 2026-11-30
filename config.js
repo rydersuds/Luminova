@@ -2,6 +2,9 @@
 module.exports = {
   timezone: 'America/Edmonton',
 
+  // Shown in the confirmation email clients get after booking.
+  studio: { name: 'Massage Fenix', address: '70 Elgin Meadows Way SE, Calgary, AB', phone: '403-714-9481' },
+
   // Opening hours by weekday (0 = Sunday). Use null for a closed day.
   hours: {
     0: ['09:30', '17:00'],

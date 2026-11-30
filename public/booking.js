@@ -255,7 +255,8 @@
       $('[data-done-ref]').textContent = booking.ref;
       var total = booking.total != null ? booking.total : quote().total;
       $('[data-done-text]').textContent = serviceObj().name + ' (' + state.duration + ' min, ' + money(total) + ') on ' + fmtLong(state.date) + ' at ' + fmtTime(state.time) +
-        '. We\'ll see you at 70 Elgin Meadows Way SE.';
+        '. We\'ll see you at 70 Elgin Meadows Way SE.' +
+        (booking.confirmationEmail ? ' A confirmation has been emailed to ' + booking.email + '.' : '');
       go(4);
       $('[data-step="4"]').focus();
     }).catch(function (err) {
