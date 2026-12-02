@@ -92,6 +92,12 @@ A backup copy is made every day in `massagefenix-data/backups`. Every day's copy
 To restore one, stop the app, replace `massagefenix-data/bookings.db` with the backup
 (renamed to `bookings.db`), and start the app again.
 
+Client forms (requisition forms and other paperwork uploaded in the admin's **Client forms**
+tab) are kept in `massagefenix-data/client-forms`, so they're just as safe from updates. Only
+signed-in staff can open them. "Remove" only hides a form (it can be restored from **Show
+removed**); nothing deletes the files. They aren't in the daily database backups, so copy the
+`client-forms` folder now and then (for example with File Manager's Compress, then Download).
+
 To store it somewhere else, set `DATA_DIR` to a folder outside the website folder.
 Settings made in the host's control panel (like `ADMIN_PASSWORD`) are kept across updates;
 a `.env` file inside the site folder is not if the folder gets replaced.

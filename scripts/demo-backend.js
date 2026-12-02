@@ -35,7 +35,7 @@
   }
   function seed() {
     var today = nowLocal().date;
-    var data = { bookings: [], blocks: [], availability: null, nextId: 1 };
+    var data = { bookings: [], blocks: [], availability: null, forms: [], nextId: 1 };
     SAMPLE.bookings.forEach(function (b) {
       var svc = findService(b.service);
       var start = toMin(b.time);
@@ -143,6 +143,35 @@
       bk.status = 'cancelled'; save();
       return json(200, { ok: true });
     }
+    // Client forms: the preview keeps the details only (not the file itself).
+    if (p === '/api/admin/forms' && method === 'GET') {
+      var term = (q.get('q') || '').toLowerCase(), showRemoved = q.get('removed') === '1';
+      d.forms = d.forms || [];
+      return json(200, { forms: d.forms.filter(function (f) {
+        return Boolean(f.removed) === showRemoved && (!term || (f.client + ' ' + f.note + ' ' + f.fileName).toLowerCase().indexOf(term) !== -1);
+      }).slice().reverse() });
+    }
+    if (p === '/api/admin/forms' && method === 'POST') {
+      var info = body.__formInfo || {};
+      if (!String(info.client || '').trim()) return json(400, { error: 'Enter the client’s name.' });
+      d.forms = d.forms || [];
+      var f = { id: d.nextId++, client: String(info.client).trim().slice(0, 120), formDate: info.formDate || '', note: String(info.note || '').slice(0, 500),
+        fileName: String(info.fileName || 'form').slice(0, 200), type: /\.pdf$/i.test(info.fileName || '') ? 'application/pdf' : 'image/jpeg',
+        size: body.__size || 0, added: new Date().toISOString().slice(0, 19).replace('T', ' '), removed: null };
+      d.forms.push(f); save();
+      return json(201, f);
+    }
+    if ((m = p.match(/^\/api\/admin\/forms\/(\d+)\/(remove|restore)$/)) && method === 'POST') {
+      var fm = (d.forms || []).filter(function (x) { return x.id === +m[1]; })[0];
+      if (!fm) return json(404, { error: 'That form wasn’t found.' });
+      fm.removed = m[2] === 'remove' ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null; save();
+      return json(200, fm);
+    }
+    if (p === '/api/admin/clients') {
+      var names = [];
+      d.bookings.concat((d.forms || []).map(function (x) { return { name: x.client }; })).forEach(function (b) { if (names.indexOf(b.name) === -1) names.push(b.name); });
+      return json(200, { names: names });
+    }
     if (p === '/api/admin/blocks' && method === 'GET') {
       var today = nowLocal().date;
       return json(200, { blocks: d.blocks.filter(function (b) { return b.date >= today; })
@@ -227,7 +256,13 @@
     if (!/^\/api\//.test(u)) return realFetch ? realFetch(input, init) : Promise.reject(new Error('offline'));
     init = init || {};
     var body = {};
-    try { body = init.body ? JSON.parse(init.body) : {}; } catch (e) { body = {}; }
+    if (init.body && typeof init.body !== 'string') {
+      // A file upload: pass along its details (from the X-Form-Info header) and size.
+      var hdr = init.headers && (init.headers['X-Form-Info'] || init.headers['x-form-info']);
+      try { body = { __formInfo: JSON.parse(decodeURIComponent(hdr || '{}')), __size: init.body.size || 0 }; } catch (e) { body = {}; }
+    } else {
+      try { body = init.body ? JSON.parse(init.body) : {}; } catch (e) { body = {}; }
+    }
     return call((init.method || 'GET').toUpperCase(), u, body).then(function (r) {
       return new Promise(function (res) { setTimeout(function () { res(new Response(JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } })); }, 100); });
     });

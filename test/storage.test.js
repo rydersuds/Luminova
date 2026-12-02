@@ -69,6 +69,10 @@ test('bookings and email settings survive an update that replaces the site folde
     assert.deepEqual(await emailTo(base), ['info@example.com']);
     assert.match(log(), /outside the site folder, safe from updates/);
     assert.match(log(), /Copied the existing bookings/);
+    // A client form uploaded after the move.
+    const up = await fetch(base + '/api/admin/forms', { method: 'POST', body: Buffer.from('%PDF-1.4 requisition'),
+      headers: { ...auth, 'Content-Type': 'application/octet-stream', 'X-Form-Info': encodeURIComponent(JSON.stringify({ client: 'Kept Client', fileName: 'req.pdf' })) } });
+    assert.equal(up.status, 201);
   });
   const safe = path.join(home, 'massagefenix-data');
   assert.ok(fs.existsSync(path.join(safe, 'bookings.db')));
@@ -87,6 +91,10 @@ test('bookings and email settings survive an update that replaces the site folde
     assert.deepEqual(await refs(base), [ref]);
     assert.deepEqual(await emailTo(base), ['info@example.com']);
     assert.doesNotMatch(log(), /Copied the existing bookings/);
+    const { forms } = await (await fetch(base + '/api/admin/forms', { headers: auth })).json();
+    assert.deepEqual(forms.map((f) => f.fileName), ['req.pdf'], 'client forms survive the update too');
+    const file = await fetch(`${base}/api/admin/forms/${forms[0].id}/file`, { headers: auth });
+    assert.equal(await file.text(), '%PDF-1.4 requisition');
   });
   const left = fs.readdirSync(backups);
   assert.ok(!left.includes('bookings-2020-01-15.db'), 'an old daily backup is trimmed');

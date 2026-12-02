@@ -14,8 +14,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2626">
-  <link rel="stylesheet" href="/styles.css?v=2626">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2628">
+  <link rel="stylesheet" href="/styles.css?v=2628">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -47,6 +47,8 @@
     }
     main.admin button.ghost { background: var(--glass-lite); color: var(--heading); border-color: var(--outline); }
     main.admin button.danger { background: transparent; color: #c0504d; border-color: rgba(192, 80, 77, .45); padding: 6px 12px; font-size: .85rem; box-shadow: none; }
+    main.admin a.btn-link { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 999px; font-size: .85rem; font-weight: 700; text-decoration: none; color: var(--heading); background: var(--glass-lite); border: 1px solid var(--outline); }
+    main.admin #forms button { padding: 6px 12px; font-size: .85rem; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
     .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
     .stat { background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .35); border-radius: 14px; padding: 9px 16px; font-size: .9rem; color: var(--ink); }
@@ -76,7 +78,7 @@
     .email-box .msg { flex-basis: 100%; margin: 0; }
     /* Tabs (radio buttons, so they also work without JavaScript) */
     .tab-state { position: absolute; opacity: 0; pointer-events: none; }
-    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
     main.admin .tabs label {
       display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px 18px; border-radius: 20px; cursor: pointer;
       font-size: 1.08rem; font-weight: 700; color: var(--heading); text-transform: none; letter-spacing: 0;
@@ -86,12 +88,24 @@
     .tabs label small { font-weight: 400; font-size: .82rem; color: var(--ink-soft); }
     .tabs .ico { font-size: 1.35rem; line-height: 1; margin-bottom: 6px; }
     main.admin .tabs label:hover { border-color: var(--gold); }
-    #tab-appts:checked ~ .tabs [for="tab-appts"], #tab-hours:checked ~ .tabs [for="tab-hours"], #tab-off:checked ~ .tabs [for="tab-off"], #tab-email:checked ~ .tabs [for="tab-email"] {
+    #tab-appts:checked ~ .tabs [for="tab-appts"], #tab-hours:checked ~ .tabs [for="tab-hours"], #tab-off:checked ~ .tabs [for="tab-off"], #tab-email:checked ~ .tabs [for="tab-email"], #tab-forms:checked ~ .tabs [for="tab-forms"] {
       border-color: rgba(201, 165, 92, .8); background: linear-gradient(160deg, rgba(226, 201, 146, .45), rgba(201, 165, 92, .16));
     }
-    #tab-appts:focus-visible ~ .tabs [for="tab-appts"], #tab-hours:focus-visible ~ .tabs [for="tab-hours"], #tab-off:focus-visible ~ .tabs [for="tab-off"], #tab-email:focus-visible ~ .tabs [for="tab-email"] { outline: 3px solid var(--gold); outline-offset: 2px; }
+    #tab-appts:focus-visible ~ .tabs [for="tab-appts"], #tab-hours:focus-visible ~ .tabs [for="tab-hours"], #tab-off:focus-visible ~ .tabs [for="tab-off"], #tab-email:focus-visible ~ .tabs [for="tab-email"], #tab-forms:focus-visible ~ .tabs [for="tab-forms"] { outline: 3px solid var(--gold); outline-offset: 2px; }
     .tab-pane { display: none; }
-    #tab-appts:checked ~ .p-appts, #tab-hours:checked ~ .p-hours, #tab-off:checked ~ .p-off, #tab-email:checked ~ .p-email { display: block; }
+    #tab-appts:checked ~ .p-appts, #tab-hours:checked ~ .p-hours, #tab-off:checked ~ .p-off, #tab-email:checked ~ .p-email, #tab-forms:checked ~ .p-forms { display: block; }
+    .forms-upload { display: grid; grid-template-columns: 2fr 1fr; gap: 14px 16px; margin-bottom: 14px; }
+    .forms-upload .wide { grid-column: 1 / -1; }
+    main.admin .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 22px 16px; border: 2px dashed rgba(201, 165, 92, .6); border-radius: 16px;
+      background: var(--glass-lite); text-align: center; cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 1rem; color: var(--heading); }
+    main.admin .drop.over { border-color: var(--gold-dark); background: var(--gold-soft); }
+    main.admin .drop small { font-weight: 400; font-size: .85rem; color: var(--ink-soft); }
+    main.admin .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .drop-files { font-weight: 600; font-size: .9rem; color: var(--gold-dark); }
+    #forms td.file a { font-weight: 700; color: var(--heading); word-break: break-word; }
+    #forms td.file small, #forms td small { display: block; color: var(--ink-soft); font-size: .8rem; }
+    #forms .row-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+    #forms tr.is-removed td { opacity: .6; }
     .email-state { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: .9rem; margin: 0 0 18px; background: var(--glass-lite); border: 1px solid var(--glass-edge); }
     .email-state.on { color: #2f7d52; border-color: rgba(63, 154, 102, .45); }
     .email-help { margin: -4px 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--gold-soft); color: var(--ink); font-size: .92rem; }
@@ -120,7 +134,15 @@
       .admin-header .header-inner { gap: 10px; }
       .admin-header .brand-logo { height: 52px; }
       .admin-tag { padding: 3px 9px; font-size: .64rem; }
-      .tabs { gap: 8px; }
+      .tabs { gap: 8px; grid-template-columns: repeat(3, 1fr); }
+      .forms-upload { grid-template-columns: 1fr; }
+      /* Client forms as stacked cards on phones */
+      #forms thead { display: none; }
+      #forms, #forms tbody { display: block; }
+      #forms tr { display: block; padding: 14px 0; border-bottom: 1px solid var(--glass-edge); }
+      #forms td { display: block; border: 0; padding: 2px 0; }
+      #forms td[data-label]::before { content: attr(data-label) ': '; color: var(--ink-soft); font-size: .85rem; }
+      #forms .row-actions { justify-content: flex-start; margin-top: 8px; }
       main.admin .tabs label { align-items: center; text-align: center; padding: 12px 6px; font-size: .88rem; border-radius: 16px; }
       .toolbar > label { flex: 1 1 140px; }
       .toolbar > label input { width: 100%; }
@@ -204,11 +226,13 @@
     <input class="tab-state" type="radio" name="tab" id="tab-hours">
     <input class="tab-state" type="radio" name="tab" id="tab-off">
     <input class="tab-state" type="radio" name="tab" id="tab-email">
+    <input class="tab-state" type="radio" name="tab" id="tab-forms">
     <nav class="tabs" aria-label="Admin sections">
       <label for="tab-appts"><span class="ico" aria-hidden="true">📅</span>Appointments<small>Who's coming</small></label>
       <label for="tab-hours"><span class="ico" aria-hidden="true">🕘</span>Hours<small>Your weekly schedule</small></label>
       <label for="tab-off"><span class="ico" aria-hidden="true">🌴</span>Time off<small>Holidays &amp; breaks</small></label>
       <label for="tab-email"><span class="ico" aria-hidden="true">📧</span>Emails<small>New booking alerts</small></label>
+      <label for="tab-forms"><span class="ico" aria-hidden="true">📄</span>Client forms<small>Requisitions &amp; paperwork</small></label>
     </nav>
 
     <section class="card tab-pane p-appts">
@@ -274,6 +298,33 @@
       </form>
       <p class="msg" id="block-msg"></p>
       <div class="table-wrap"><table id="blocks"></table></div>
+    </section>
+
+    <section class="card tab-pane p-forms">
+      <h2>Client forms</h2>
+      <p class="sub">Keep clients&rsquo; requisition forms and other paperwork here. Upload a PDF or a photo of the form (JPG, PNG or iPhone photo), up to 20&nbsp;MB each. Only staff who are logged in can see them.</p>
+      <form class="forms-upload" id="forms-upload" novalidate>
+        <label>Client name<input name="client" list="client-names" maxlength="120" autocomplete="off" placeholder="e.g. Maria Lopez"></label>
+        <label>Date on the form<input type="date" name="formDate"></label>
+        <label class="wide">Note (optional)<input name="note" maxlength="500" placeholder="e.g. Doctor&rsquo;s requisition, 10 sessions, expires June 2027"></label>
+        <label class="drop wide" id="forms-drop">
+          <input type="file" name="files" accept=".pdf,application/pdf,image/*,.heic,.heif" multiple>
+          <span>📎 Choose files or drop them here</span>
+          <small>On a phone or tablet you can take a photo of the form.</small>
+          <span class="drop-files" id="forms-picked"></span>
+        </label>
+        <datalist id="client-names"></datalist>
+      </form>
+      <div class="actions">
+        <button type="button" id="forms-add">Upload</button>
+        <p class="msg" id="forms-msg" role="status"></p>
+      </div>
+      <h3 class="minor">Saved forms</h3>
+      <div class="toolbar">
+        <label style="flex:1;min-width:200px">Search<input type="search" id="forms-search" placeholder="Client name, note or file name"></label>
+        <label class="check"><input type="checkbox" id="forms-removed"> Show removed</label>
+      </div>
+      <div class="table-wrap"><table id="forms"></table></div>
     </section>
 
     <section class="card tab-pane p-email">
@@ -613,11 +664,94 @@
     });
     loadEmail();
 
+    // ---------- Client forms ----------
+    const ff = $('#forms-upload');
+    const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+    const fmtAdded = (s) => new Date(s.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
+    const formsSay = (t, ok) => { const m = $('#forms-msg'); m.className = 'msg' + (ok === true ? ' ok' : ok === false ? ' err' : ''); m.textContent = t; };
+    let pickedFiles = [];
+    function showPicked(files) {
+      pickedFiles = [...files];
+      $('#forms-picked').textContent = pickedFiles.length ? pickedFiles.map((f) => f.name).join(', ') : '';
+    }
+    ff.files.addEventListener('change', () => showPicked(ff.files.files));
+    const drop = $('#forms-drop');
+    ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) showPicked(e.dataTransfer.files); });
+    ff.addEventListener('submit', (e) => e.preventDefault());
+
+    async function loadClientNames() {
+      try { const { names } = await api('/api/admin/clients'); $('#client-names').innerHTML = names.map((n) => `<option value="${esc(n)}">`).join(''); } catch (err) { /* suggestions are optional */ }
+    }
+    let formsTimer;
+    async function loadForms() {
+      const qs = new URLSearchParams({ q: $('#forms-search').value.trim(), removed: $('#forms-removed').checked ? '1' : '0' });
+      try {
+        const { forms } = await api('/api/admin/forms?' + qs);
+        const removed = $('#forms-removed').checked;
+        $('#forms').innerHTML = forms.length
+          ? '<thead><tr><th>Client</th><th>Form</th><th>Date on form</th><th>Added</th><th></th></tr></thead><tbody>' + forms.map((f) => `
+            <tr class="${f.removed ? 'is-removed' : ''}"><td><strong>${esc(f.client)}</strong>${f.note ? `<small>${esc(f.note)}</small>` : ''}</td>
+            <td class="file"><a href="/api/admin/forms/${f.id}/file" target="_blank" rel="noopener">${esc(f.fileName)}</a><small>${f.type === 'application/pdf' ? 'PDF' : 'Photo'} · ${fmtSize(f.size)}</small></td>
+            <td data-label="Date on form">${f.formDate ? fmtDay(f.formDate) : '—'}</td><td data-label="Added">${fmtAdded(f.added)}</td>
+            <td><div class="row-actions"><a class="btn-link ghost" href="/api/admin/forms/${f.id}/file?download=1">Download</a>
+            ${removed ? `<button class="ghost" data-form-restore="${f.id}">Restore</button>` : `<button class="danger" data-form-remove="${f.id}" data-name="${esc(f.client)}">Remove</button>`}</div></td></tr>`).join('') + '</tbody>'
+          : `<tbody><tr><td class="empty">${removed ? 'No removed forms.' : $('#forms-search').value.trim() ? 'No forms match that search.' : 'No forms yet. Upload the first one above.'}</td></tr></tbody>`;
+      } catch (err) { $('#forms').innerHTML = `<tbody><tr><td class="empty">${esc(err.message)}</td></tr></tbody>`; }
+    }
+    $('#forms-search').addEventListener('input', () => { clearTimeout(formsTimer); formsTimer = setTimeout(loadForms, 250); });
+    $('#forms-removed').addEventListener('change', loadForms);
+
+    $('#forms-add').addEventListener('click', async () => {
+      const client = ff.client.value.trim();
+      if (!client) { formsSay('Enter the client’s name first.', false); ff.client.focus(); return; }
+      if (!pickedFiles.length) { formsSay('Choose the form to upload (a PDF or a photo).', false); return; }
+      const big = pickedFiles.find((f) => f.size > 20 * 1048576);
+      if (big) { formsSay(`“${big.name}” is over 20 MB. Please upload a smaller copy.`, false); return; }
+      const btn = $('#forms-add'); btn.disabled = true;
+      let done = 0;
+      try {
+        for (const file of pickedFiles) {
+          formsSay(`Uploading ${file.name}${pickedFiles.length > 1 ? ` (${done + 1} of ${pickedFiles.length})` : ''}…`);
+          const res = await fetch('/api/admin/forms', {
+            method: 'POST', body: file,
+            headers: { 'Content-Type': 'application/octet-stream', 'X-Form-Info': encodeURIComponent(JSON.stringify({ client, formDate: ff.formDate.value, note: ff.note.value, fileName: file.name })) },
+          });
+          if (res.status === 401) { location.href = '/admin/login'; return; }
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body.error || `Upload failed (error ${res.status}).`);
+          done++;
+        }
+        formsSay(`Saved ${done === 1 ? 'the form' : done + ' forms'} for ${client}.`, true);
+        ff.reset(); showPicked([]);
+        $('#forms-removed').checked = false; $('#forms-search').value = '';
+        loadForms(); loadClientNames();
+      } catch (err) {
+        formsSay((done ? `Saved ${done}, then: ` : '') + err.message, false);
+        if (done) loadForms();
+      } finally { btn.disabled = false; }
+    });
+
+    document.addEventListener('click', async (e) => {
+      const r = e.target.closest('[data-form-remove]');
+      if (r && await askConfirm(r, `Remove this form for ${r.dataset.name}?`, 'It moves to “Show removed”, where you can restore it. Nothing is deleted.', 'Remove form', true)) {
+        try { await api(`/api/admin/forms/${r.dataset.formRemove}/remove`, { method: 'POST' }); loadForms(); }
+        catch (err) { toast(err.message, true); }
+      }
+      const s = e.target.closest('[data-form-restore]');
+      if (s) {
+        try { await api(`/api/admin/forms/${s.dataset.formRestore}/restore`, { method: 'POST' }); toast('Form restored.'); loadForms(); }
+        catch (err) { toast(err.message, true); }
+      }
+    });
+    loadForms(); loadClientNames();
+
     // ---------- Tabs and quick time off ----------
-    const tabFromHash = { '#hours': 'tab-hours', '#time-off': 'tab-off', '#appointments': 'tab-appts', '#emails': 'tab-email' }[location.hash];
+    const tabFromHash = { '#hours': 'tab-hours', '#time-off': 'tab-off', '#appointments': 'tab-appts', '#emails': 'tab-email', '#client-forms': 'tab-forms' }[location.hash];
     if (tabFromHash) document.getElementById(tabFromHash).checked = true;
     document.querySelectorAll('.tab-state').forEach((r) => r.addEventListener('change', () => {
-      const hash = { 'tab-hours': '#hours', 'tab-off': '#time-off', 'tab-appts': '#appointments', 'tab-email': '#emails' }[r.id];
+      const hash = { 'tab-hours': '#hours', 'tab-off': '#time-off', 'tab-appts': '#appointments', 'tab-email': '#emails', 'tab-forms': '#client-forms' }[r.id];
       try { history.replaceState(null, '', hash); } catch (err) { /* embedded preview */ }
     }));
     document.querySelectorAll('[data-day-off]').forEach((b) => b.addEventListener('click', async () => {
