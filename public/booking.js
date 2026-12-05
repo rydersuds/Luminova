@@ -417,7 +417,7 @@
     if (pendingService && pendingDuration) selectDuration(pendingDuration);
     syncNext();
   }).catch(function () {
-    $('[data-services]').innerHTML = '<p class="bk-muted">Online booking is unavailable right now. Please call <a href="tel:+14037149481">403 714 9481</a> or email <a href="mailto:info@massagecalgary.ca">info@massagecalgary.ca</a>.</p>';
+    $('[data-services]').innerHTML = '<p class="bk-muted">Online booking is unavailable right now. Please call <a href="tel:+14037149481">403 714 9481</a> or email <a href="mailto:FelixEtin@gmail.com">FelixEtin@gmail.com</a>.</p>';
   });
 
   // ---------- Demo mock (static preview only) ----------
