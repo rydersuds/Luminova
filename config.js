@@ -26,7 +26,7 @@ module.exports = {
   // Services with price (dollars) per session length in minutes. Only listed lengths can be booked.
   services: [
     { id: 'therapeutic', name: 'Therapeutic massage', prices: { 30: 60, 45: 80, 60: 120, 90: 180 } },
-    { id: 'relaxation', name: 'Relaxation massage', prices: { 30: 60, 45: 80, 60: 120, 90: 180 } },
+    { id: 'relaxation', name: 'Swedish (Relaxation) Massage', prices: { 30: 60, 45: 80, 60: 120, 90: 180 } },
     { id: 'pregnancy', name: 'Pregnancy massage', prices: { 30: 60, 45: 80, 60: 120, 90: 180 } },
     { id: 'deep-tissue', name: 'Deep tissue massage', prices: { 30: 60, 45: 80, 60: 120, 90: 180 } },
     { id: 'sport', name: 'Sport massage', prices: { 30: 60, 45: 80, 60: 120, 90: 180 } },
