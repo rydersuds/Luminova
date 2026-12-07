@@ -130,19 +130,6 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS client_forms (
-    id INTEGER PRIMARY KEY,
-    client_name TEXT NOT NULL,
-    form_date TEXT NOT NULL DEFAULT '',
-    note TEXT NOT NULL DEFAULT '',
-    file_name TEXT NOT NULL,
-    stored_name TEXT NOT NULL UNIQUE,
-    mime TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    removed_at TEXT
-  );
-  CREATE INDEX IF NOT EXISTS client_forms_name ON client_forms (client_name);
 `);
 // Columns added after the first release; add them to existing databases.
 const bookingCols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name);
@@ -163,53 +150,7 @@ const q = {
   listBlocks: db.prepare(`SELECT * FROM blocks WHERE date >= ? ORDER BY date, start_min`),
   insertBlock: db.prepare(`INSERT INTO blocks (date, start_min, end_min, reason) VALUES (?, ?, ?, ?)`),
   deleteBlock: db.prepare(`DELETE FROM blocks WHERE id = ?`),
-  insertForm: db.prepare(`INSERT INTO client_forms (client_name, form_date, note, file_name, stored_name, mime, size) VALUES (?, ?, ?, ?, ?, ?, ?)`),
-  getForm: db.prepare(`SELECT * FROM client_forms WHERE id = ?`),
-  listForms: db.prepare(`SELECT id, client_name, form_date, note, file_name, mime, size, created_at, removed_at FROM client_forms
-    WHERE (removed_at IS NULL) = (? = 0)
-      AND (? = '' OR client_name LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\' OR file_name LIKE ? ESCAPE '\\')
-    ORDER BY created_at DESC, id DESC LIMIT 500`),
-  removeForm: db.prepare(`UPDATE client_forms SET removed_at = datetime('now') WHERE id = ? AND removed_at IS NULL`),
-  restoreForm: db.prepare(`UPDATE client_forms SET removed_at = NULL WHERE id = ?`),
-  clientNames: db.prepare(`SELECT name FROM (SELECT name, MAX(date) AS last FROM bookings GROUP BY name
-    UNION ALL SELECT client_name, MAX(created_at) FROM client_forms GROUP BY client_name) GROUP BY name ORDER BY MAX(last) DESC LIMIT 500`),
 };
-
-// ---------- Client forms (requisition forms and other paperwork) ----------
-// Files live in DATA_DIR/client-forms, outside the website's folder and never in public/, and are
-// only served to signed-in staff. Nothing here deletes a file: "Remove" hides a form (it can be
-// restored), so paperwork can't be lost by a slip of the finger.
-const FORMS_DIR = path.join(DATA_DIR, 'client-forms');
-fs.mkdirSync(FORMS_DIR, { recursive: true, mode: 0o700 });
-const FORM_MAX_BYTES = 20 * 1024 * 1024;
-// Recognised by their contents, not their name, so only real PDFs and photos are kept.
-function formFileType(buf) {
-  if (buf.length < 12) return null;
-  if (buf.subarray(0, 5).toString('latin1') === '%PDF-') return { mime: 'application/pdf', ext: '.pdf' };
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: 'image/jpeg', ext: '.jpg' };
-  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: '.png' };
-  if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return { mime: 'image/webp', ext: '.webp' };
-  if (buf.subarray(4, 8).toString('latin1') === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1|heif)$/.test(buf.subarray(8, 12).toString('latin1'))) return { mime: 'image/heic', ext: '.heic' };
-  return null;
-}
-function readBody(req, limit) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (c) => {
-      size += c.length;
-      if (size > limit) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
-}
-const cleanText = (s, max) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-const publicForm = (f) => ({
-  id: f.id, client: f.client_name, formDate: f.form_date, note: f.note, fileName: f.file_name,
-  type: f.mime, size: f.size, added: f.created_at, removed: f.removed_at,
-});
 
 // ---------- Time helpers (all in studio local time) ----------
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
@@ -891,63 +832,6 @@ async function handle(req, res) {
     if (p === '/api/admin/availability' && req.method === 'DELETE') {
       q.deleteSetting.run('availability');
       return send(res, 200, { ...defaultAvailability(), saved: false });
-    }
-
-    if (p === '/api/admin/forms' && req.method === 'GET') {
-      const term = cleanText(url.searchParams.get('q'), 100);
-      const like = '%' + term.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
-      const rows = q.listForms.all(url.searchParams.get('removed') === '1' ? 1 : 0, term, like, like, like);
-      return send(res, 200, { forms: rows.map(publicForm) }, { 'Cache-Control': 'no-store' });
-    }
-    if (p === '/api/admin/forms' && req.method === 'POST') {
-      // The file is the request body; its details come in the X-Form-Info header (JSON, URI-encoded),
-      // so client names never end up in the address bar or the host's access logs.
-      if (!/^application\/octet-stream/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Upload the file itself.' });
-      if (Number(req.headers['content-length']) > FORM_MAX_BYTES) return send(res, 413, { error: 'That file is over 20 MB. Please upload a smaller copy (for example a photo instead of a scan).' });
-      let info = {};
-      try { info = JSON.parse(decodeURIComponent(String(req.headers['x-form-info'] || '{}'))); } catch { info = {}; }
-      const client = cleanText(info.client, 120);
-      const formDate = DATE_RE.test(String(info.formDate || '')) ? info.formDate : '';
-      const note = cleanText(info.note, 500);
-      const fileName = cleanText(String(info.fileName || '').replace(/[\\/]/g, '_'), 200) || 'form';
-      if (!client) return send(res, 400, { error: 'Enter the client’s name.' });
-      let buf;
-      try { buf = await readBody(req, FORM_MAX_BYTES); } catch (err) {
-        if (err.status === 413) return send(res, 413, { error: 'That file is over 20 MB. Please upload a smaller copy (for example a photo instead of a scan).' });
-        throw err;
-      }
-      const type = formFileType(buf);
-      if (!type) return send(res, 415, { error: `“${fileName}” isn’t a PDF or a photo. Please upload a PDF, JPG, PNG or iPhone (HEIC) photo.` });
-      const stored = `${new Date().toISOString().slice(0, 10)}-${crypto.randomBytes(9).toString('hex')}${type.ext}`;
-      const tmp = path.join(FORMS_DIR, stored + '.partial');
-      fs.writeFileSync(tmp, buf, { mode: 0o600 });
-      fs.renameSync(tmp, path.join(FORMS_DIR, stored));
-      const r = q.insertForm.run(client, formDate, note, fileName, stored, type.mime, buf.length);
-      return send(res, 201, publicForm(q.getForm.get(Number(r.lastInsertRowid))));
-    }
-    if ((m = p.match(/^\/api\/admin\/forms\/(\d+)\/file$/)) && req.method === 'GET') {
-      const f = q.getForm.get(Number(m[1]));
-      const file = f && path.join(FORMS_DIR, path.basename(f.stored_name));
-      if (!f || !fs.existsSync(file)) return send(res, 404, { error: 'That form wasn’t found.' });
-      const ascii = f.file_name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-      const how = url.searchParams.has('download') || f.mime === 'image/heic' ? 'attachment' : 'inline';
-      res.writeHead(200, {
-        ...SECURITY_HEADERS,
-        'Content-Type': f.mime,
-        'Content-Length': fs.statSync(file).size,
-        'Content-Disposition': `${how}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.file_name)}`,
-        'Cache-Control': 'private, no-store',
-      });
-      return fs.createReadStream(file).pipe(res);
-    }
-    if ((m = p.match(/^\/api\/admin\/forms\/(\d+)\/(remove|restore)$/)) && req.method === 'POST') {
-      const id = Number(m[1]);
-      if (!q.getForm.get(id)) return send(res, 404, { error: 'That form wasn’t found.' });
-      (m[2] === 'remove' ? q.removeForm : q.restoreForm).run(id);
-      return send(res, 200, publicForm(q.getForm.get(id)));
-    }
-    if (p === '/api/admin/clients' && req.method === 'GET') {
-      return send(res, 200, { names: q.clientNames.all().map((r) => r.name) }, { 'Cache-Control': 'no-store' });
     }
 
     if (p === '/api/admin/blocks' && req.method === 'GET') {
