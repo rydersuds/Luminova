@@ -630,13 +630,25 @@ function clientEmail(b) {
     ].join('\n'),
   };
 }
+// How the last email to the studio went, so the admin can warn if booking emails stop arriving
+// (a revoked Brevo key, a changed email password) instead of failing silently.
+function recordSend(error) {
+  q.setSetting.run('emailStatus', JSON.stringify(error ? { ok: false, at: new Date().toISOString(), error } : { ok: true, at: new Date().toISOString() }));
+}
+function lastSend() {
+  const row = q.getSetting.get('emailStatus');
+  try { return row ? JSON.parse(row.value) : null; } catch { return null; }
+}
 async function emailNotify(booking) {
   const e = emailSettings();
   if (!e.on) return;
   try {
     await sendEmail(e, { replyTo: `${booking.name} <${booking.email}>`, ...bookingEmail(booking, e.siteUrl) });
+    recordSend(null);
   } catch (err) {
-    console.error('Booking email failed:', explainEmailError(err, e));
+    const why = explainEmailError(err, e);
+    console.error('Booking email failed:', why);
+    recordSend(why);
   }
   if (!confirmsClients(e) || !EMAIL_RE.test(booking.email || '')) return;
   const fromAddr = (String(e.from).match(/<([^<>]+)>/) || [])[1] || e.from;
@@ -774,7 +786,7 @@ async function handle(req, res) {
     if (!requireAdmin(req, res)) return;
 
     if (p === '/api/admin/email' && req.method === 'GET') {
-      return send(res, 200, publicEmailSettings(emailSettings()), { 'Cache-Control': 'no-store' });
+      return send(res, 200, { ...publicEmailSettings(emailSettings()), lastSend: lastSend() }, { 'Cache-Control': 'no-store' });
     }
     if (p === '/api/admin/email' && req.method === 'PUT') {
       const { errors, value } = validateEmailSettings(await readJson(req), emailSettings());
@@ -784,9 +796,9 @@ async function handle(req, res) {
       q.setSetting.run('email', JSON.stringify(value));
       return send(res, 200, publicEmailSettings(emailSettings()));
     }
+    // Booking emails can be changed (Save new settings) but never turned off from the admin.
     if (p === '/api/admin/email' && req.method === 'DELETE') {
-      q.deleteSetting.run('email');
-      return send(res, 200, publicEmailSettings(emailSettings()));
+      return send(res, 405, { error: 'Booking emails can’t be turned off. To send them somewhere else, change the settings and click Save.' });
     }
     if (p === '/api/admin/email/test' && req.method === 'POST') {
       const e = emailSettings();
@@ -795,9 +807,11 @@ async function handle(req, res) {
       lastTestEmail = Date.now();
       try {
         await sendEmail(e, { subject: 'Test: booking emails are working', text: 'This is a test from your Massage Fenix website.\n\nNew bookings will be emailed to this address.' });
+        recordSend(null);
         return send(res, 200, { ok: true, to: e.to, port: emailSettings().port });
       } catch (err) {
         console.error('Test email failed:', err.message);
+        recordSend(explainEmailError(err, e));
         // 422, not 5xx: some hosts replace 5xx responses with their own page, hiding the reason.
         return send(res, 422, { error: explainEmailError(err, e) });
       }

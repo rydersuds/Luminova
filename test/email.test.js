@@ -75,6 +75,14 @@ after(() => { server.close(); fake.close(); brevo.close(); fs.rmSync(dataDir, { 
 const decodeBody = (data) => Buffer.from(data.split('\r\n\r\n').slice(1).join('').replace(/\s+/g, ''), 'base64').toString('utf8');
 const decodeWords = (v) => v.replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => Buffer.from(b, 'base64').toString('utf8')).replace(/\r\n /g, '');
 const header = (data, name) => decodeWords((data.split('\r\n\r\n')[0].match(new RegExp(`^${name}: ((?:.*)(?:\\r\\n .*)*)`, 'm')) || [])[1] || '');
+// Tests reset saved email settings in the database directly: the admin has no way to turn them off.
+function resetEmailSettings() {
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(dataDir, 'bookings.db'));
+  db.prepare("DELETE FROM settings WHERE key IN ('email', 'emailStatus')").run();
+  db.close();
+}
+const lastSend = async () => (await (await fetch(base + '/api/admin/email', { headers: auth })).json()).lastSend;
 const waitForMail = async (n) => { for (let i = 0; i < 100 && received.length < n; i++) await new Promise((r) => setTimeout(r, 20)); };
 
 function nextWeekday(dow) {
@@ -190,9 +198,15 @@ test('staff can set up booking emails in the admin', async () => {
   assert.deepEqual(mail.auth, ['', 'site@example.com', 'abcdefgh']);
   assert.ok(decodeBody(mail.data).includes('https://massagecalgary.ca/admin'));
 
-  // Turning it off in the admin falls back to the environment's settings.
+  assert.equal((await lastSend()).ok, true, 'the admin can see the last booking email went out');
+
+  // Booking emails can't be turned off from the admin: the settings stay as they are.
   const off = await fetch(base + '/api/admin/email', { method: 'DELETE', headers: auth });
-  assert.equal((await off.json()).source, 'env');
+  assert.equal(off.status, 405);
+  assert.match((await off.json()).error, /can’t be turned off/);
+  const still = await (await fetch(base + '/api/admin/email', { headers: auth })).json();
+  assert.deepEqual([still.on, still.source, still.to], [true, 'admin', ['owner@example.com', 'second@example.com']]);
+  resetEmailSettings();
 });
 
 test('a failed test email says why, without a 5xx the host could hide', async () => {
@@ -221,8 +235,22 @@ test('a failed test email says why, without a 5xx the host could hide', async ()
   const denied = await testEmail();
   assert.equal(denied.status, 422);
   assert.match((await denied.json()).error, /didn’t accept the login\. Check the email address and password\. \(Logging in to the mail server failed: 535/);
+  // A booking whose email can't be sent: the booking still works, and the admin shows a warning.
+  const date = nextWeekday(2);
+  const { slots } = await (await fetch(`${base}/api/availability?service=sport&duration=60&date=${date}`)).json();
+  const r = await fetch(base + '/api/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ service: 'sport', duration: 60, date, time: slots[0], name: 'Wes Fail', phone: '403 555 0166', email: 'wes@example.com' }) });
+  assert.equal(r.status, 201);
+  let status;
+  for (let i = 0; i < 100 && !(status && status.ok === false && /Username and Password not accepted/.test(status.error)); i++) {
+    await new Promise((x) => setTimeout(x, 30));
+    status = await lastSend();
+  }
+  assert.equal(status.ok, false);
+  assert.match(status.error, /didn’t accept the login/);
+  assert.ok(Date.now() - Date.parse(status.at) < 60000);
   refuse.close();
-  await fetch(base + '/api/admin/email', { method: 'DELETE', headers: auth });
+  resetEmailSettings();
 });
 
 test('booking emails can go through Brevo (works where hosting blocks email ports)', async () => {
@@ -295,5 +323,10 @@ test('booking emails can go through Brevo (works where hosting blocks email port
     assert.equal(res.status, 422);
     assert.match((await res.json()).error, re);
   }
-  await fetch(base + '/api/admin/email', { method: 'DELETE', headers: auth });
+  // Once the settings work again, a good test email clears the warning.
+  assert.equal((await lastSend()).ok, false);
+  assert.equal((await put(brevoSettings('xkeysib-good-0123456789abcdef'))).status, 200);
+  assert.equal((await testEmail()).status, 200);
+  assert.equal((await lastSend()).ok, true);
+  resetEmailSettings();
 });

@@ -184,7 +184,7 @@
     if (p === '/api/admin/email') {
       var em = d.email || { on: false, source: 'none', to: [], host: '', port: 465, user: '', hasPassword: false };
       if (method === 'GET') return json(200, em);
-      if (method === 'DELETE') { d.email = null; save(); return json(200, { on: false, source: 'none', to: [], host: '', port: 465, user: '', hasPassword: false }); }
+      if (method === 'DELETE') return json(405, { error: 'Booking emails can’t be turned off. To send them somewhere else, change the settings and click Save.' });
       if (method === 'PUT') {
         var to = String(body.to || '').split(/[,;\s]+/).filter(Boolean);
         if (!to.length || !String(body.user || '').trim() || !String(body.host || '').trim() || (!body.pass && !em.hasPassword)) return json(400, { error: 'Fill in who gets the emails, the account that sends them and its password.' });

@@ -14,8 +14,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2632">
-  <link rel="stylesheet" href="/styles.css?v=2632">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2635">
+  <link rel="stylesheet" href="/styles.css?v=2635">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -94,6 +94,9 @@
     #tab-appts:checked ~ .p-appts, #tab-hours:checked ~ .p-hours, #tab-off:checked ~ .p-off, #tab-email:checked ~ .p-email { display: block; }
     .email-state { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: .9rem; margin: 0 0 18px; background: var(--glass-lite); border: 1px solid var(--glass-edge); }
     .email-state.on { color: #2f7d52; border-color: rgba(63, 154, 102, .45); }
+    .email-state.warn { color: #b23b3b; border-color: rgba(192, 80, 77, .5); border-radius: 14px; }
+    .email-box.is-warning { padding: 14px 18px; border: 1px solid rgba(192, 80, 77, .55); border-radius: 16px; background: rgba(192, 80, 77, .08); }
+    .email-box.is-warning #email-status { color: #b23b3b; font-weight: 600; }
     .email-help { margin: -4px 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--gold-soft); color: var(--ink); font-size: .92rem; }
     .email-help ol { margin: .4em 0 0; padding-left: 1.3em; }
     .email-help a { color: var(--heading); font-weight: 700; }
@@ -317,7 +320,6 @@
         </div>
         <div class="actions">
           <button type="button" id="email-save">Save &amp; send test email</button>
-          <button type="button" class="ghost" id="email-off" hidden>Turn off</button>
           <p class="msg" id="email-form-msg" role="status"></p>
         </div>
       </form>
@@ -472,12 +474,19 @@
     // Booking emails: say where they go, and let staff send a test.
     const refreshEmailBox = () => api('/api/admin/email').then((e) => {
       $('#email-box').hidden = false;
-      $('#email-status').textContent = e.on
+      const failed = e.on && e.lastSend && !e.lastSend.ok;
+      $('#email-box').classList.toggle('is-warning', Boolean(failed));
+      $('#email-status').textContent = failed
+        ? `⚠️ The last booking email couldn’t be sent (${new Date(e.lastSend.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })}): ${e.lastSend.error} Check the Emails tab and click “Save & send test email”.`
+        : e.on
         ? `📧 New bookings are emailed to ${e.to.join(', ')}.`
-        : '📧 Booking emails are off. Turn them on in the Emails tab.';
+        : '📧 Booking emails aren’t set up yet. Set them up in the Emails tab.';
       $('#email-test').hidden = !e.on;
     }).catch(() => {});
     refreshEmailBox();
+    // Keep it current when the admin stays open all day: every few minutes, and on coming back to the window.
+    setInterval(refreshEmailBox, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshEmailBox(); });
     $('#email-test').addEventListener('click', async () => {
       const btn = $('#email-test'), msg = $('#email-msg');
       btn.disabled = true; msg.className = 'msg'; msg.textContent = 'Sending…';
@@ -577,10 +586,12 @@
     function renderEmail(e) {
       emailSaved = e;
       const st = $('#email-state');
-      st.className = 'email-state' + (e.on ? ' on' : '');
-      st.textContent = e.on ? `✓ On: new bookings are emailed to ${e.to.join(', ')}${e.confirmClients ? ', and clients get a confirmation' : ''}` : 'Off: no booking emails yet';
+      const failed = e.on && e.lastSend && !e.lastSend.ok;
+      st.className = 'email-state' + (failed ? ' warn' : e.on ? ' on' : '');
+      st.textContent = failed
+        ? `⚠️ The last email couldn’t be sent: ${e.lastSend.error}`
+        : e.on ? `✓ On: new bookings are emailed to ${e.to.join(', ')}${e.confirmClients ? ', and clients get a confirmation' : ''}` : 'Not set up yet: no booking emails';
       ef.confirmClients.checked = e.confirmClients !== false;
-      $('#email-off').hidden = e.source !== 'admin';
       ef.to.value = e.to.join(', ');
       ef.user.value = e.user;
       ef.provider.value = e.service === 'brevo' ? 'brevo' : e.host ? providerFor(e.host) : 'brevo';
@@ -605,11 +616,6 @@
         refreshEmailBox();
       } catch (err) { say(err.message, false); }
       btn.disabled = false;
-    });
-    $('#email-off').addEventListener('click', async () => {
-      if (!await askConfirm($('#email-form .actions'), 'Turn off booking emails?', 'New bookings will still show here, but no email will be sent.', 'Turn off', true)) return;
-      try { renderEmail(await api('/api/admin/email', { method: 'DELETE' })); $('#email-form-msg').className = 'msg'; $('#email-form-msg').textContent = 'Booking emails are off.'; refreshEmailBox(); }
-      catch (err) { $('#email-form-msg').className = 'msg err'; $('#email-form-msg').textContent = err.message; }
     });
     loadEmail();
 
