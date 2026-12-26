@@ -75,6 +75,18 @@ SITE_URL=https://massagecalgary.ca
 - The admin's Appointments tab also shows where emails go and has a **Send test email** button. If sending fails, it shows the mail server's reason; booking still works either way.
 - The password is only sent over an encrypted connection (port 465, or 587 with STARTTLS).
 
+## Google Analytics
+
+1. At analytics.google.com, sign in and choose **Admin → Create → Property**. Name it "Massage Fenix", set the time zone to Edmonton and the currency to CAD.
+2. When asked for a platform, pick **Web**. Enter `www.massagecalgary.ca` and create the stream.
+3. Copy the **Measurement ID** (it starts with `G-`).
+4. Put it in `config.js` as `googleAnalyticsId: 'G-…'`, then push to GitHub. Or set `GA_MEASUREMENT_ID` in GoDaddy's Node.js app settings and restart the app.
+
+- Analytics is only added to the public website, never to the staff pages.
+- Each finished online booking is sent as a `generate_lead` event with the massage, length and price. Names, phone numbers and emails are never sent.
+- In GA, go to **Admin → Events** and mark `generate_lead` as a key event to see bookings in the reports.
+- Leave the ID empty to turn analytics off.
+
 ## Deploying
 
 Any host that runs a long-lived Node process and has a persistent disk will work, such as Render, Railway, Fly.io or a small VPS. Serve it over HTTPS so the staff password travels encrypted. The site needs Node running `npm start`: uploading the files to plain file hosting (cPanel file manager, GitHub Pages, Netlify drop and similar) shows the pages, but staff login and bookings can't work there, and the login page will say so.

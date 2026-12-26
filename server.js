@@ -398,10 +398,37 @@ const MIME = {
 // Pages, styles and scripts are checked with the server on every visit ("no-cache"), so an update
 // shows up straight away instead of a browser mixing an old stylesheet with a new page. The ETag
 // means an unchanged file is answered with a tiny 304. Images and fonts can be kept for a day.
+// ---------- Google Analytics (public site only) ----------
+const GA_ID_RE = /^G-[A-Z0-9]{4,20}$/;
+function analyticsId() {
+  const id = String(process.env.GA_MEASUREMENT_ID || config.googleAnalyticsId || '').trim().toUpperCase();
+  if (!id) return '';
+  if (!GA_ID_RE.test(id)) {
+    if (!analyticsId.warned) console.warn(`Google Analytics is off: "${id}" doesn't look like a Measurement ID (G-XXXXXXXXXX).`);
+    analyticsId.warned = true;
+    return '';
+  }
+  return id;
+}
+function analyticsSnippet(id) {
+  return `  <!-- Google Analytics -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=${id}"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', '${id}');
+  </script>
+`;
+}
+const PUBLIC_INDEX = path.join(PUBLIC_DIR, 'index.html');
+
 function serveFile(res, file, req) {
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Not found');
     const ext = path.extname(file).toLowerCase();
+    const gaId = file === PUBLIC_INDEX && analyticsId();
+    if (gaId) data = Buffer.from(data.toString('utf8').replace('</head>', () => analyticsSnippet(gaId) + '</head>'));
     const etag = '"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 20) + '"';
     const cache = ['.html', '.css', '.js', '.json', '.txt'].includes(ext) ? 'no-cache' : 'public, max-age=86400';
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: etag };
