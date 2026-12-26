@@ -398,20 +398,33 @@ const MIME = {
 // Pages, styles and scripts are checked with the server on every visit ("no-cache"), so an update
 // shows up straight away instead of a browser mixing an old stylesheet with a new page. The ETag
 // means an unchanged file is answered with a tiny 304. Images and fonts can be kept for a day.
-// ---------- Google Analytics (public site only) ----------
-const GA_ID_RE = /^G-[A-Z0-9]{4,20}$/;
+// ---------- Google Tag Manager / Google Analytics (public site only) ----------
+const TAG_ID_RE = /^(GTM-[A-Z0-9]{4,12}|G-[A-Z0-9]{4,20})$/;
 function analyticsId() {
-  const id = String(process.env.GA_MEASUREMENT_ID || config.googleAnalyticsId || '').trim().toUpperCase();
+  const id = String(process.env.GOOGLE_TAG_ID || process.env.GA_MEASUREMENT_ID || config.googleTagId || config.googleAnalyticsId || '').trim().toUpperCase();
   if (!id) return '';
-  if (!GA_ID_RE.test(id)) {
-    if (!analyticsId.warned) console.warn(`Google Analytics is off: "${id}" doesn't look like a Measurement ID (G-XXXXXXXXXX).`);
+  if (!TAG_ID_RE.test(id)) {
+    if (!analyticsId.warned) console.warn(`Google tag is off: "${id}" doesn't look like a Tag Manager ID (GTM-XXXXXXX) or Measurement ID (G-XXXXXXXXXX).`);
     analyticsId.warned = true;
     return '';
   }
   return id;
 }
+// Returns [snippet for <head>, snippet for just after <body>].
 function analyticsSnippet(id) {
-  return `  <!-- Google Analytics -->
+  if (id.startsWith('GTM-')) {
+    return [`  <!-- Google Tag Manager -->
+  <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+  new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+  j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+  'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+  })(window,document,'script','dataLayer','${id}');</script>
+  <!-- End Google Tag Manager -->
+`, `
+  <!-- Google Tag Manager (noscript) -->
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${id}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`];
+  }
+  return [`  <!-- Google Analytics -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=${id}"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
@@ -419,7 +432,7 @@ function analyticsSnippet(id) {
     gtag('js', new Date());
     gtag('config', '${id}');
   </script>
-`;
+`, ''];
 }
 const PUBLIC_INDEX = path.join(PUBLIC_DIR, 'index.html');
 
@@ -428,7 +441,10 @@ function serveFile(res, file, req) {
     if (err) return send(res, 404, 'Not found');
     const ext = path.extname(file).toLowerCase();
     const gaId = file === PUBLIC_INDEX && analyticsId();
-    if (gaId) data = Buffer.from(data.toString('utf8').replace('</head>', () => analyticsSnippet(gaId) + '</head>'));
+    if (gaId) {
+      const [head, body] = analyticsSnippet(gaId);
+      data = Buffer.from(data.toString('utf8').replace('</head>', () => head + '</head>').replace(/<body[^>]*>/, (m) => m + body));
+    }
     const etag = '"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 20) + '"';
     const cache = ['.html', '.css', '.js', '.json', '.txt'].includes(ext) ? 'no-cache' : 'public, max-age=86400';
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: etag };

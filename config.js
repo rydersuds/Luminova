@@ -5,10 +5,11 @@ module.exports = {
   // Shown in the confirmation email clients get after booking.
   studio: { name: 'Massage Fenix', address: '70 Elgin Meadows Way SE, Calgary, AB', phone: '403-714-9481' },
 
-  // Google Analytics 4 "Measurement ID" (looks like G-ABC123XYZ). Leave empty to turn analytics off.
-  // A GA_MEASUREMENT_ID setting in GoDaddy (or in settings.env) takes priority over this.
-  // It is only added to the public website, never to the staff pages.
-  googleAnalyticsId: '',
+  // Google tag: a Tag Manager container ID (GTM-XXXXXXX) or a Google Analytics 4 Measurement ID
+  // (G-XXXXXXXXXX). Leave empty to turn tracking off. A GOOGLE_TAG_ID setting in GoDaddy
+  // (or in settings.env) takes priority over this. It is only added to the public website,
+  // never to the staff pages.
+  googleTagId: 'GTM-PF22RTKB',
 
   // Opening hours by weekday (0 = Sunday). Use null for a closed day.
   hours: {

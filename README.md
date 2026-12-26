@@ -75,17 +75,15 @@ SITE_URL=https://massagecalgary.ca
 - The admin's Appointments tab also shows where emails go and has a **Send test email** button. If sending fails, it shows the mail server's reason; booking still works either way.
 - The password is only sent over an encrypted connection (port 465, or 587 with STARTTLS).
 
-## Google Analytics
+## Google Tag Manager / Analytics
 
-1. At analytics.google.com, sign in and choose **Admin → Create → Property**. Name it "Massage Fenix", set the time zone to Edmonton and the currency to CAD.
-2. When asked for a platform, pick **Web**. Enter `www.massagecalgary.ca` and create the stream.
-3. Copy the **Measurement ID** (it starts with `G-`).
-4. Put it in `config.js` as `googleAnalyticsId: 'G-…'`, then push to GitHub. Or set `GA_MEASUREMENT_ID` in GoDaddy's Node.js app settings and restart the app.
+The site loads the Google Tag Manager container `GTM-PF22RTKB` (set as `googleTagId` in `config.js`).
 
-- Analytics is only added to the public website, never to the staff pages.
-- Each finished online booking is sent as a `generate_lead` event with the massage, length and price. Names, phone numbers and emails are never sent.
-- In GA, go to **Admin → Events** and mark `generate_lead` as a key event to see bookings in the reports.
-- Leave the ID empty to turn analytics off.
+- Tag Manager only loads tags that are set up in it. To get Analytics reports, open tagmanager.google.com and pick the container. Click **Add a new tag → Google tag**, enter the GA4 Measurement ID (`G-…`), set the trigger to **All Pages**, save, and click **Submit → Publish**.
+- Each finished online booking pushes a `generate_lead` event to the dataLayer. It holds `service`, `duration`, `value`, `currency` and `first_visit`. Names, phone numbers and emails are never sent.
+- To count bookings in GA4, add a tag in Tag Manager: **Google Analytics: GA4 Event**, with event name `generate_lead` and a **Custom Event** trigger named `generate_lead`. Then mark `generate_lead` as a key event in GA.
+- `googleTagId` can also be a GA4 Measurement ID (`G-…`) to skip Tag Manager. A `GOOGLE_TAG_ID` setting in GoDaddy overrides `config.js`. Leave it empty to turn tracking off.
+- The tag is only added to the public website, never to the staff pages.
 
 ## Deploying
 

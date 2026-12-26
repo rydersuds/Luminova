@@ -254,10 +254,10 @@
       state.booking = booking;
       $('[data-done-ref]').textContent = booking.ref;
       var total = booking.total != null ? booking.total : quote().total;
-      // Tell Google Analytics a booking was made (service and price only, never names, phones or emails).
-      if (typeof window.gtag === 'function') {
-        window.gtag('event', 'generate_lead', { currency: 'CAD', value: total, service: state.service, duration: state.duration, first_visit: data.firstVisit });
-      }
+      // Tell Google Tag Manager / Analytics a booking was made (service and price only, never names, phones or emails).
+      var lead = { currency: 'CAD', value: total, service: state.service, duration: state.duration, first_visit: data.firstVisit };
+      if (typeof window.gtag === 'function') window.gtag('event', 'generate_lead', lead);
+      else if (window.dataLayer && window.dataLayer.push) window.dataLayer.push(Object.assign({ event: 'generate_lead' }, lead));
       $('[data-done-text]').textContent = serviceObj().name + ' (' + state.duration + ' min, ' + money(total) + ') on ' + fmtLong(state.date) + ' at ' + fmtTime(state.time) +
         '. We\'ll see you at 70 Elgin Meadows Way SE.' +
         (booking.confirmationEmail ? ' A confirmation has been emailed to ' + booking.email + '.' : '');
