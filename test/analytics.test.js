@@ -36,17 +36,32 @@ test('the Tag Manager container from config.js is on the public site only', asyn
   assert.doesNotMatch(await page('/booking.js'), /googletagmanager/);
 });
 
-test('a GA4 Measurement ID set on the host overrides config.js', async () => {
-  process.env.GOOGLE_TAG_ID = 'G-TEST12345';
+test('the Analytics Measurement ID from config.js loads gtag directly', async () => {
+  clearEnv();
   const html = await page('/');
-  assert.match(html, /googletagmanager\.com\/gtag\/js\?id=G-TEST12345/);
-  assert.match(html, /gtag\('config', 'G-TEST12345'\)/);
-  assert.doesNotMatch(html, /GTM-/);
+  const head = html.slice(0, html.indexOf('</head>'));
+  assert.equal(config.googleAnalyticsId, 'G-JFY02K6WZ1');
+  assert.ok(head.includes('googletagmanager.com/gtag/js?id=G-JFY02K6WZ1'));
+  assert.ok(head.includes("gtag('config', 'G-JFY02K6WZ1')"));
+  assert.equal(html.split('gtag/js?id=').length - 1, 1, 'Analytics loaded once');
+  assert.ok(head.includes(`'dataLayer','${config.googleTagId}'`), 'Tag Manager still loads');
+});
+
+test('host settings override config.js, and empty settings turn tracking off', async () => {
+  process.env.GA_MEASUREMENT_ID = 'G-TEST12345';
+  let html = await page('/');
+  assert.match(html, /gtag\/js\?id=G-TEST12345/);
+  assert.doesNotMatch(html, /G-JFY02K6WZ1/);
+  process.env.GOOGLE_TAG_ID = '';
+  process.env.GA_MEASUREMENT_ID = '';
+  html = await page('/');
+  assert.doesNotMatch(html, /googletagmanager/);
   clearEnv();
 });
 
 test('a malformed ID is ignored instead of breaking the page', async () => {
-  process.env.GOOGLE_TAG_ID = "G-1'); alert(1); //";
+  process.env.GOOGLE_TAG_ID = '';
+  process.env.GA_MEASUREMENT_ID = "G-1'); alert(1); //";
   assert.doesNotMatch(await page('/'), /googletagmanager|alert\(1\)/);
   clearEnv();
 });

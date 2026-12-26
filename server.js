@@ -399,40 +399,55 @@ const MIME = {
 // shows up straight away instead of a browser mixing an old stylesheet with a new page. The ETag
 // means an unchanged file is answered with a tiny 304. Images and fonts can be kept for a day.
 // ---------- Google Tag Manager / Google Analytics (public site only) ----------
-const TAG_ID_RE = /^(GTM-[A-Z0-9]{4,12}|G-[A-Z0-9]{4,20})$/;
-function analyticsId() {
-  const id = String(process.env.GOOGLE_TAG_ID || process.env.GA_MEASUREMENT_ID || config.googleTagId || config.googleAnalyticsId || '').trim().toUpperCase();
-  if (!id) return '';
-  if (!TAG_ID_RE.test(id)) {
-    if (!analyticsId.warned) console.warn(`Google tag is off: "${id}" doesn't look like a Tag Manager ID (GTM-XXXXXXX) or Measurement ID (G-XXXXXXXXXX).`);
-    analyticsId.warned = true;
-    return '';
+// Both can be on at once: GTM-… loads the Tag Manager container, G-… loads Google Analytics directly.
+const GTM_RE = /^GTM-[A-Z0-9]{4,12}$/;
+const GA_RE = /^G-[A-Z0-9]{4,20}$/;
+const tagWarned = new Set();
+function googleTags() {
+  const tags = { gtm: '', ga: '' };
+  const values = [
+    process.env.GOOGLE_TAG_ID ?? config.googleTagId,
+    process.env.GA_MEASUREMENT_ID ?? config.googleAnalyticsId,
+  ];
+  for (const v of values) {
+    const id = String(v || '').trim().toUpperCase();
+    if (!id) continue;
+    if (GTM_RE.test(id)) tags.gtm = tags.gtm || id;
+    else if (GA_RE.test(id)) tags.ga = tags.ga || id;
+    else if (!tagWarned.has(id)) {
+      tagWarned.add(id);
+      console.warn(`Ignoring Google tag "${id}": it doesn't look like a Tag Manager ID (GTM-XXXXXXX) or Measurement ID (G-XXXXXXXXXX).`);
+    }
   }
-  return id;
+  return tags;
 }
-// Returns [snippet for <head>, snippet for just after <body>].
-function analyticsSnippet(id) {
-  if (id.startsWith('GTM-')) {
-    return [`  <!-- Google Tag Manager -->
-  <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-  new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-  j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-  'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-  })(window,document,'script','dataLayer','${id}');</script>
-  <!-- End Google Tag Manager -->
-`, `
-  <!-- Google Tag Manager (noscript) -->
-  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${id}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`];
-  }
-  return [`  <!-- Google Analytics -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=${id}"></script>
+// Returns [snippet for <head>, snippet for just after <body>], or null when tracking is off.
+function analyticsSnippet({ gtm, ga }) {
+  if (!gtm && !ga) return null;
+  let head = '', body = '';
+  if (ga) head += `  <!-- Google Analytics -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=${ga}"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
-    gtag('config', '${id}');
+    gtag('config', '${ga}');
   </script>
-`, ''];
+`;
+  if (gtm) {
+    head += `  <!-- Google Tag Manager -->
+  <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+  new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+  j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+  'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+  })(window,document,'script','dataLayer','${gtm}');</script>
+  <!-- End Google Tag Manager -->
+`;
+    body = `
+  <!-- Google Tag Manager (noscript) -->
+  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${gtm}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`;
+  }
+  return [head, body];
 }
 const PUBLIC_INDEX = path.join(PUBLIC_DIR, 'index.html');
 
@@ -440,9 +455,9 @@ function serveFile(res, file, req) {
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Not found');
     const ext = path.extname(file).toLowerCase();
-    const gaId = file === PUBLIC_INDEX && analyticsId();
-    if (gaId) {
-      const [head, body] = analyticsSnippet(gaId);
+    const tags = file === PUBLIC_INDEX && analyticsSnippet(googleTags());
+    if (tags) {
+      const [head, body] = tags;
       data = Buffer.from(data.toString('utf8').replace('</head>', () => head + '</head>').replace(/<body[^>]*>/, (m) => m + body));
     }
     const etag = '"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 20) + '"';

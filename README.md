@@ -77,13 +77,12 @@ SITE_URL=https://massagecalgary.ca
 
 ## Google Tag Manager / Analytics
 
-The site loads the Google Tag Manager container `GTM-PF22RTKB` (set as `googleTagId` in `config.js`).
+`config.js` sets two IDs. Both are only added to the public website, never to the staff pages.
 
-- Tag Manager only loads tags that are set up in it. To get Analytics reports, open tagmanager.google.com and pick the container. Click **Add a new tag → Google tag**, enter the GA4 Measurement ID (`G-…`), set the trigger to **All Pages**, save, and click **Submit → Publish**.
-- Each finished online booking pushes a `generate_lead` event to the dataLayer. It holds `service`, `duration`, `value`, `currency` and `first_visit`. Names, phone numbers and emails are never sent.
-- To count bookings in GA4, add a tag in Tag Manager: **Google Analytics: GA4 Event**, with event name `generate_lead` and a **Custom Event** trigger named `generate_lead`. Then mark `generate_lead` as a key event in GA.
-- `googleTagId` can also be a GA4 Measurement ID (`G-…`) to skip Tag Manager. A `GOOGLE_TAG_ID` setting in GoDaddy overrides `config.js`. Leave it empty to turn tracking off.
-- The tag is only added to the public website, never to the staff pages.
+- `googleAnalyticsId: 'G-JFY02K6WZ1'` loads Google Analytics 4 directly, so visits are counted with no setup inside Tag Manager. **Don't also add a Google tag for G-JFY02K6WZ1 in Tag Manager**, or every visit is counted twice.
+- `googleTagId: 'GTM-PF22RTKB'` loads the Tag Manager container. Use it for other tags such as Google Ads or the Meta pixel.
+- Each finished online booking is sent to Analytics as a `generate_lead` event. It holds `service`, `duration`, `value`, `currency` and `first_visit`. Names, phone numbers and emails are never sent. In GA, go to **Admin → Events** and mark `generate_lead` as a key event to see bookings as conversions.
+- The `GOOGLE_TAG_ID` and `GA_MEASUREMENT_ID` settings in GoDaddy override `config.js`. Set one to an empty value, or use `''` in `config.js`, to turn that tag off.
 
 ## Deploying
 
