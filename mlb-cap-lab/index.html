@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MLB cap lab</title>
-<meta name="claude:search" content="An MLB salary cap simulator. Pick the owners' or players' proposal or set your own cap and floor, see which of the 30 teams are over or under on a scoreboard-style board, then trade, release and sign players, analyze who wins a hypothetical trade by contract surplus value, run one-tap what-ifs, and save and compare scenarios. Also known as a cap calculator, trade machine or GM simulator.">
+<meta name="claude:search" content="An MLB salary cap simulator. Pick the owners' or players' proposal or set your own cap and floor, see which of the 30 teams are over or under on a scoreboard-style board, then trade, release and sign players, analyze who wins a hypothetical trade by comparing pay with the value of play, run one-tap what-ifs, and save and compare scenarios. Also known as a cap calculator, trade machine or GM simulator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -49,7 +49,7 @@
 
   <section id="v-team" hidden>
     <div class="board band">
-      <div class="teamhead"><h2 id="tname"></h2><label>Team<select id="teampick"></select></label></div>
+      <div class="teamhead"><h2><button id="tname" class="tpick" aria-haspopup="dialog"></button></h2><div class="acts"><button id="tprev" aria-label="Previous team">Previous</button><button id="tnext" aria-label="Next team">Next</button><button id="ttrade">Trade with this team</button></div></div>
       <div id="tstats"></div>
       <div id="tyears"></div>
     </div>
@@ -62,6 +62,7 @@
   <section id="v-trade" hidden>
     <div class="board band">
       <h2>Trade machine</h2>
+      <div class="versus"><button id="pick-a" class="tpick" aria-haspopup="dialog"></button><button id="swap">Swap sides</button><button id="pick-b" class="tpick" aria-haspopup="dialog"></button></div>
       <p id="verdict" role="status"></p>
       <div id="tradebars"></div>
       <div class="acts"><button id="dotrade" class="go">Make this trade</button><button id="rand">Show me a fair trade</button><button id="tclear">Start over</button></div>
@@ -71,13 +72,14 @@
       <p class="lead" id="vsub"></p>
       <div id="vsides"></div>
       <div id="veven"></div>
+      <div id="vyears"></div>
       <details id="vopts"><summary>Change how value is measured</summary>
         <div class="vset">
           <label for="v-price"><span>Price of one win<output id="vo-price"></output></span><input type="range" id="v-price" min="4" max="15" step="0.5"></label>
           <label><span id="vl-a"></span><select id="v-a"></select></label>
           <label><span id="vl-b"></span><select id="v-b"></select></label>
         </div>
-        <p class="lead">Trade value is expected wins times the price of a win, minus the cap hit, for every season the team controls the player. Later seasons count for less: 15% less each year for a contender, 8% for a team in between and 3% for a rebuilder. Expected wins come from 2024 to 2026 WAR and an aging curve, and the price of a win is what this winter's free agents cost, about $11M. A player new to MLB is projected from the contract. It can't see injuries, no-trade clauses or minor-league talent, so change a player's projection if you know better.</p>
+        <p class="lead"><b>Paid</b> is the cap hit for every season left on the contract, in real dollars. <b>Play worth</b> is the wins we expect in those seasons times the price of a win. The difference is what a team gains or loses by having the player. A win costs about $12M, which is what this winter's free agents worked out to. A contender counts the next two seasons as worth more, and a rebuilder counts later ones as worth more. Injuries still to come, no-trade clauses and fit aren't included, so change a player's projection if you know better.</p>
       </details>
     </div>
     <div class="band"><div id="sides"></div></div>
@@ -90,7 +92,7 @@
         <label>Search<input id="q" type="search" placeholder="Player name" autocomplete="off"></label>
         <label>Team<select id="fteam"></select></label>
         <label>Position<select id="fpos"></select></label>
-        <label>Sort<select id="fsort"><option value="hit">Highest cap hit</option><option value="tv">Most trade value</option><option value="war">Highest WAR</option><option value="low">Least trade value</option></select></label>
+        <label>Sort<select id="fsort"><option value="hit">Highest paid</option><option value="play">Best play</option><option value="tv">Biggest bargain</option><option value="low">Most overpaid</option></select></label>
       </div>
       <p class="lead" id="pcount"></p>
       <div id="plist"></div>

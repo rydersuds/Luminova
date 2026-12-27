@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert');
 const E = require('../engine.js'), D = require('../data.js'), published = require('./published-2027.json');
-const base = { teams: D.teams, players: D.rows.map(r => Object.fromEntries(D.cols.map((c, i) => [c, r[i]]))) };
+const base = { teams: D.teams, prospects: D.prospects.map(([id, name, team, pos, age, fv]) => ({ id, name, team, pos, age, fv })), players: D.rows.map(r => Object.fromEntries(D.cols.map((c, i) => [c, r[i]]))) };
 const scen = (rules = {}, moves = []) => ({ name: 't', rules: { ...E.PRESETS.owners, ...rules }, moves, year: 2027, team: 0 });
 const at = a => D.teams.findIndex(t => t.abbr === a), named = n => base.players.find(p => p.name === n);
 const pay = (s, t, y = 2027) => E.payroll(E.league(base, s), t, y);
@@ -73,21 +73,29 @@ test('a deal that starts later leaves earlier seasons alone', () => {
 });
 test('player options are kept through their last season', () => assert.equal(named('Kyle Tucker').end, 2029));
 
-test('trade value: surplus over control, less for retained pay, negative for bad deals', () => {
-  const r = E.PRESETS.owners, p = { id: 1, team: 0, kind: 's', aav: 10, signed: 2028, end: 2028, age: 28, war: 3, proj: 3, arb: 0, out: 0, yearly: '' };
-  const v = E.value(p, 2027, r, { price: 8, disc: 0 });
-  assert.equal(v.total, E.round((24 - 10) + (2.8 * 8 * 1.04 - 10)));
-  assert.ok(E.value(p, 2027, r, { price: 8, disc: 0, keep: 50 }).total === E.round(v.total + 10));
-  assert.ok(E.value({ ...p, proj: 0 }, 2027, r, { price: 8, disc: 0 }).total === -20);
+const guy = { id: 1, team: 0, kind: 's', aav: 10, signed: 2028, end: 2028, age: 28, war: 3, proj: 3, arb: 0, out: 0, yearly: '' }, R = E.PRESETS.owners;
+test('pay versus play adds up in real dollars', () => {
+  const v = E.value(guy, 2027, R, { price: 10 });
+  assert.equal(v.pay, 20); assert.equal(v.play, E.round(30 + 2.8 * 10.4)); assert.equal(v.total, E.round(v.play - v.pay));
+  const k = E.value(guy, 2027, R, { price: 10, keep: 50 }); assert.equal(k.pay, 10); assert.equal(k.play, v.play);
+  assert.equal(E.value({ ...guy, proj: 0 }, 2027, R).total, -20);
 });
 test('an opt-out never adds value for the team', () => {
-  const r = E.PRESETS.owners, p = { id: 1, team: 0, kind: 's', aav: 5, signed: 2031, end: 2031, age: 26, war: 4, proj: 4, arb: 0, out: 0, yearly: '' };
-  assert.ok(E.value({ ...p, out: 2028 }, 2027, r).total < E.value(p, 2027, r).total);
-  const bad = { ...p, aav: 60 }; assert.equal(E.value({ ...bad, out: 2028 }, 2027, r).total, E.value(bad, 2027, r).total);
+  const p = { ...guy, aav: 5, signed: 2031, end: 2031, age: 26, proj: 4 };
+  assert.ok(E.value({ ...p, out: 2028 }, 2027, R).total < E.value(p, 2027, R).total);
+  const bad = { ...p, aav: 80 }; assert.equal(E.value({ ...bad, out: 2028 }, 2027, R).total, E.value(bad, 2027, R).total);
 });
-test('evaluate: with equal outlooks one side gains what the other loses', () => {
-  const lg = E.league(base, scen()), a = named('Juan Soto'), b = base.players.find(p => p.team === at('PIT') && p.proj > 3);
-  const m = { t: 'trade', a: a.team, b: b.team, fromA: [a.id], fromB: [b.id], keep: { [a.id]: 30 }, extra: [{ s: 'a', n: 'x', v: 10 }] };
-  const e = E.evaluate(lg, m, 2027, { price: 8, disc: { a: 8, b: 8 } });
-  assert.ok(Math.abs(e.a.net + e.b.net) < 0.02); assert.ok(Math.abs(e.gap - e.a.net) < 0.02);
+test('players without a guaranteed deal can be dropped, so they are never worth less than nothing', () => {
+  assert.equal(E.value({ ...guy, kind: 'p', aav: 0, signed: 0, arb: 2029, end: 2032, proj: 0 }, 2027, R).total, 0);
+});
+test('evaluate: with the same outlook, one side gains what the other loses', () => {
+  const lg = E.league(base, scen()), a = named('Juan Soto'), b = base.players.find(p => p.team === at('PIT') && p.proj > 3), pr = base.prospects.find(p => p.team === a.team);
+  const m = { t: 'trade', a: a.team, b: b.team, fromA: [a.id], fromB: [b.id], keep: { [a.id]: 30 }, extra: [{ s: 'a', n: pr.name, v: 1, pid: pr.id }] };
+  const e = E.evaluate(lg, m, 2027, { outlook: { a: 'even', b: 'even' } });
+  assert.ok(Math.abs(e.a.net + e.b.net) < 0.03); assert.ok(Math.abs(e.a.odds + e.b.odds - 1) < 1e-3);
+  assert.equal(E.league(base, scen({}, [m])).farm.get(pr.id).team, b.team);
+});
+test('a graded prospect is worth about the same on or off the 40-man roster', () => {
+  const p = base.players.find(p => p.fv === '55' && p.kind === 'p' && !p.war && p.age <= 23), v = E.value(p, 2027, R).total, g = E.prospectValue({ fv: '55', pos: p.pos });
+  assert.ok(Math.abs(v - g) < g * 0.6, `${p.name} ${v} vs ${g}`);
 });

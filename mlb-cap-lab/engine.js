@@ -5,7 +5,7 @@
   if (typeof module === 'object' && module.exports) module.exports = make();
   else root.CapEngine = make();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const FIRST = 2027, LAST = 2032, ACTIVE = 26, RESERVES = 2.5, TAX_2027 = 244, WAR_PRICE = 11 /* $M per projected win, from this winter's free-agent deals */, NO_CAP = 900;
+  const FIRST = 2027, LAST = 2032, ACTIVE = 26, RESERVES = 2.5, TAX_2027 = 244, WAR_PRICE = 12 /* $M per projected win, from this winter's free-agent deals */, NO_CAP = 900;
   const FA = -1; // team index of a free agent
 
   // type: hard = nobody may go over; soft = over the line costs tax.
@@ -54,38 +54,60 @@
     return Math.max(0, w);
   }
 
-  // What a player is worth to a club, beyond the cap hit, over the rest of the club's control.
-  // o.price: $M per win; o.disc: % a year that later seasons are marked down; o.keep: % of pay the old club covers.
+  // How much a club cares about wins now (contending) or later (rebuilding). Only play is weighted; pay is always real dollars.
+  const OUTLOOK = { now: [1.3, 1.15, 1, 0.9, 0.8, 0.7], even: [1], later: [0.6, 0.8, 1, 1.1, 1.15, 1.2] };
+  const weigh = (o, n) => { const l = OUTLOOK[o] || OUTLOOK.even; return l[Math.min(n, l.length - 1)]; };
+  const missBy = w => Math.min(1.8, 0.8 + 0.6 * w); // typical miss of a one-year projection, from scripts/backtest.js
+
+  // What a player is paid and what their play is worth over the rest of the club's control.
+  // o.price: $M per win; o.outlook: now, even or later; o.keep: % of pay the old club covers.
   function value(p, year, rules, o = {}) {
-    const x = at(p, year), years = [];
-    if (free(p, year)) return { total: 0, years, stays: 0 };
-    const price = o.price ?? WAR_PRICE, disc = 1 + (o.disc ?? 8) / 100, share = (1 - (x.paid || 0)) * (1 - (o.keep || 0) / 100);
+    const x = at(p, year), all = [];
+    if (free(p, year)) return { total: 0, pay: 0, play: 0, sd: 0, years: [], all };
+    const price = o.price ?? WAR_PRICE, share = (1 - (x.paid || 0)) * (1 - (o.keep || 0) / 100);
     for (let y = year; y <= x.end; y++) {
-      const n = y - year, war = wins(x, y), worth = war * price * Math.pow(1 + rules.growth / 100, n), cost = hit(x, y, rules) * share;
-      years.push({ y, war, worth, cost, net: (worth - cost) / Math.pow(disc, n) });
+      const war = wins(x, y);
+      all.push({ y, war, per: price * Math.pow(1 + rules.growth / 100, y - year) * weigh(o.outlook, y - year), pay: hit(x, y, rules) * share });
     }
-    const sum = l => l.reduce((s, z) => s + z.net, 0);
-    // With an opt-out the player leaves if the rest is a bargain for the club, and stays if it isn't.
-    const cut = x.out >= year ? years.filter(z => z.y <= x.out) : years, rest = years.slice(cut.length);
-    return { total: round(sum(cut) + Math.min(0, sum(rest))), years, stays: x.out >= year ? x.out : 0 };
+    all.forEach(z => { z.play = z.war * z.per; });
+    // Seasons that aren't guaranteed can be dropped when they'd cost more than they return.
+    while (all.length && !(x.kind === 's' && all[all.length - 1].y <= x.signed) && all[all.length - 1].play < all[all.length - 1].pay) all.pop();
+    const net = l => l.reduce((s, z) => s + z.play - z.pay, 0);
+    // With an opt-out, assume the player leaves if the rest is a bargain for the club and stays if it isn't.
+    const early = x.out >= year ? all.filter(z => z.y <= x.out) : all, years = net(all.slice(early.length)) > 0 ? early : all;
+    const pay = round(years.reduce((s, z) => s + z.pay, 0)), play = round(years.reduce((s, z) => s + z.play, 0));
+    // Part of a miss is misjudging the player (lasts all contract), part is one season's luck.
+    const sd = Math.hypot(years.reduce((s, z) => s + 0.65 * missBy(z.war) * z.per, 0), Math.sqrt(years.reduce((s, z) => s + (0.76 * missBy(z.war) * z.per) ** 2, 0)));
+    return { total: round(play - pay), pay, play, sd, years, all, leaves: years.length < all.length ? x.out : 0 };
   }
 
-  // Both clubs' view of a deal. o.disc = { a, b } lets each club weigh the future its own way.
+  // Dollar value of a prospect grade: midpoints of FanGraphs' 2018 study (45 and below from its writers' rules of thumb), at $9M a win then.
+  const GRADES = { 80: [130, 95], 70: [110, 73], 65: [66, 63], 60: [57, 47], 55: [42, 28], 50: [24, 17], '45+': [11, 9], 45: [6, 5], '40+': [4, 3], 40: [2, 1.5] };
+  const prospectValue = (pr, o = {}) => round((GRADES[pr.fv] || [1, 1])[pr.pos === 'P' || /HP|RP|SP/.test(pr.pos) ? 1 : 0] * (o.price ?? WAR_PRICE) / 9 * (o.outlook === 'now' ? 0.8 : o.outlook === 'later' ? 1.15 : 1));
+
+  // Both clubs' view of a deal. o.outlook = { a, b }.
   function evaluate(lg, m, year, o) {
-    const side = disc => {
-      const v = id => ({ id, v: value(lg.byId.get(id), year, lg.rules, { price: o.price, disc, keep: m.keep?.[id] }).total });
-      const extra = s => (m.extra || []).filter(e => e.s === s).map(e => ({ n: e.n, v: e.v }));
-      return { fromA: [...m.fromA.map(v), ...extra('a')], fromB: [...m.fromB.map(v), ...extra('b')] };
+    const view = outlook => {
+      const v = id => { const x = value(lg.byId.get(id), year, lg.rules, { price: o.price, outlook, keep: m.keep?.[id] }); return { id, v: x.total, pay: x.pay, play: x.play, sd: x.sd, years: x.years, leaves: x.leaves }; };
+      const extra = s => (m.extra || []).filter(e => e.s === s).map(e => { const pr = lg.farm.get(e.pid), w = pr ? prospectValue(pr, { price: o.price, outlook }) : e.v; return { pid: e.pid, n: e.n, v: w, pay: 0, play: w, sd: e.n === 'Cash' ? 0 : w * 0.9, years: [] }; });
+      return { a: [...m.fromA.map(v), ...extra('a')], b: [...m.fromB.map(v), ...extra('b')] };
     };
-    const sum = l => l.reduce((s, z) => s + z.v, 0), A = side(o.disc.a), B = side(o.disc.b);
-    const a = { gets: A.fromB, gives: A.fromA, net: round(sum(A.fromB) - sum(A.fromA)) }, b = { gets: B.fromA, gives: B.fromB, net: round(sum(B.fromA) - sum(B.fromB)) };
-    const size = Math.max(...[...A.fromA, ...A.fromB].map(z => Math.abs(z.v)), 0), slack = Math.max(5, size * 0.1);
-    const verdict = a.net >= -slack && b.net >= -slack ? (a.net > slack && b.net > slack ? 'both' : 'fair') : a.net < -slack && b.net < -slack ? 'neither' : a.net > b.net ? 'a' : 'b';
+    const sum = (l, k) => round(l.reduce((s, z) => s + z[k], 0)), A = view(o.outlook.a), B = view(o.outlook.b);
+    const side = (gets, gives) => {
+      const net = round(sum(gets, 'v') - sum(gives, 'v')), sd = Math.sqrt([...gets, ...gives].reduce((s, z) => s + z.sd ** 2, 0));
+      return { gets, gives, net, pay: [sum(gets, 'pay'), sum(gives, 'pay')], play: [sum(gets, 'play'), sum(gives, 'play')], odds: sd ? phi(net / sd) : net > 0 ? 1 : net < 0 ? 0 : 0.5 };
+    };
+    const a = side(A.b, A.a), b = side(B.a, B.b);
+    const slack = Math.max(5, Math.max(...[...A.a, ...A.b].map(z => Math.abs(z.v)), 0) * 0.1), win = x => x.net > slack, lose = x => x.net < -slack;
+    const verdict = win(a) && win(b) ? 'both' : lose(a) && lose(b) ? 'neither' : !win(a) && !win(b) && !lose(a) && !lose(b) ? 'fair' : a.net > b.net ? 'a' : 'b';
     return { a, b, slack, verdict, gap: round((a.net - b.net) / 2) };
   }
+  // Chance a normal variable is below z.
+  function phi(z) { const t = 1 / (1 + 0.2316419 * Math.abs(z)), d = 0.3989423 * Math.exp(-z * z / 2), p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return z > 0 ? 1 - p : p; }
 
   function league(base, scenario) {
     const players = new Map(base.players.map(p => [p.id, { ...p }]));
+    const farm = new Map((base.prospects || []).map(p => [p.id, { ...p }]));
     const charges = []; // money a team owes for someone who is no longer there
     const charge = (p, team, share, why) => {
       if (share > 0 && team !== FA) charges.push({ team, share: share / 100, why, player: { ...p, team } });
@@ -103,6 +125,7 @@
       const later = m.start > FIRST && p ? { start: m.start, prev: p.team === FA ? null : { ...p } } : { start: 0, prev: null };
       if (m.t === 'trade') {
         m.fromA.forEach(id => { if (players.get(id)?.team === m.a) send(id, m.b, m.keep?.[id]); });
+        for (const e of m.extra || []) { const f = farm.get(e.pid), [x, y] = e.s === 'a' ? [m.a, m.b] : [m.b, m.a]; if (f && f.team === x) f.team = y; }
         m.fromB.forEach(id => { if (players.get(id)?.team === m.b) send(id, m.a, m.keep?.[id]); });
       } else if (m.t === 'cut' && p) {
         charge(p, p.team, scenario.rules.dead * (1 - (p.paid || 0)), 'released');
@@ -117,7 +140,7 @@
         Object.assign(p, { ...later, kind: 's', aav: m.aav, signed: m.end, end: Math.max(m.end, m.t === 'edit' && p.signed < p.end ? p.end : 0), out: 0, yearly: '', moved: true, est: 0 });
       }
     }
-    return { players: [...players.values()], byId: players, charges, teams: base.teams, rules: scenario.rules };
+    return { players: [...players.values()], byId: players, farm, charges, teams: base.teams, rules: scenario.rules };
   }
 
   // Payroll of one team in one season: 26 paid jobs (open ones at the minimum), the rest of the
@@ -241,7 +264,7 @@
       if (m.t === 'trade' && team(m.a) && team(m.b) && Array.isArray(m.fromA) && Array.isArray(m.fromB)) {
         const keep = {};
         for (const k in m.keep || {}) if (id(+k)) keep[k] = num(m.keep[k], 0, 0, 100);
-        return { t: 'trade', a: m.a, b: m.b, fromA: m.fromA.filter(id), fromB: m.fromB.filter(id), keep, ...(Array.isArray(m.extra) ? { extra: m.extra.slice(0, 12).filter(e => e && (e.s === 'a' || e.s === 'b')).map(e => ({ s: e.s, n: String(e.n || 'Prospect').slice(0, 40), v: num(e.v, 0, 0, 300) })) } : {}), ...g };
+        return { t: 'trade', a: m.a, b: m.b, fromA: m.fromA.filter(id), fromB: m.fromB.filter(id), keep, ...(Array.isArray(m.extra) ? { extra: m.extra.slice(0, 12).filter(e => e && (e.s === 'a' || e.s === 'b')).map(e => ({ s: e.s, n: String(e.n || 'Prospect').slice(0, 40), v: num(e.v, 0, 0, 300), ...(id(e.pid) ? { pid: e.pid } : {}) })) } : {}), ...g };
       }
       if (m.t === 'proj' && id(m.p)) return { t: 'proj', p: m.p, proj: num(m.proj, 0, 0, 15), ...g };
       if (m.t === 'cut' && id(m.p)) return { t: 'cut', p: m.p, ...g };
@@ -253,5 +276,5 @@
     return { name: String(raw.name || 'My scenario').slice(0, 60), rules, moves, year: Math.round(num(raw.year, FIRST, FIRST, LAST)), team: team(raw.team) ? raw.team : 0 };
   }
 
-  return { at, free, wins, value, evaluate, WAR_PRICE, FIRST, LAST, ACTIVE, RESERVES, FA, PRESETS, lines, hit, market, league, payroll, board, summary, contractProblem, capProblem, fixOver, fixUnder, clean, round };
+  return { at, free, wins, value, prospectValue, evaluate, WAR_PRICE, FIRST, LAST, ACTIVE, RESERVES, FA, PRESETS, lines, hit, market, league, payroll, board, summary, contractProblem, capProblem, fixOver, fixUnder, clean, round };
 });
