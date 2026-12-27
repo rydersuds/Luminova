@@ -115,10 +115,9 @@ h4{margin:16px 0 6px;font-size:15px;font-weight:600}
 .dpay{background:var(--dim)}.dplay{background:var(--low)}
 .sum{margin-top:10px}.tot{display:grid;grid-template-columns:86px minmax(0,1fr) minmax(0,1.3fr);gap:8px;padding:4px 0;font-variant-numeric:tabular-nums;font-size:15px}.tot span:nth-child(n+2){text-align:right}
 .tot.net{font-weight:600;border-top:1px solid var(--ink);margin-top:4px;font-size:17px}
-#vyears h3{margin-top:28px}#vyears table{max-width:520px}
-.headline{display:grid;gap:2px;margin-top:14px}.headline b{font:700 30px/1.1 "Barlow Condensed",sans-serif}
-.ys{display:grid;gap:10px;margin-top:12px}.ys>div{display:flex;gap:12px;align-items:center}.ys p{margin:0;width:102px;flex:none;display:grid;font-size:14px;line-height:1.3}
-.by{display:flex;flex-wrap:wrap;gap:2px 16px;margin-top:6px;font-size:14px;font-variant-numeric:tabular-nums}#tbal{margin:8px 0 20px}.ys .off{opacity:.45}
+.headline{display:grid;gap:2px;margin-top:14px}.headline b::first-letter{text-transform:uppercase}.headline b{display:block;font:700 30px/1.1 "Barlow Condensed",sans-serif}
+.ys{margin-top:12px}#tbal{margin:8px 0 20px}
+.ys .off{opacity:.45}
 .tpick{font:700 26px/1.1 "Barlow Condensed",sans-serif;text-align:left;display:inline-flex;align-items:center;gap:10px}.tpick::after{content:"";width:9px;height:9px;border:solid;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg);flex:none}
 .teamhead .tpick{font-size:clamp(28px,4vw,38px)}
 .versus{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;margin-top:14px}.versus .tpick{justify-content:space-between}

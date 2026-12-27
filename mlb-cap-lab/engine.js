@@ -59,19 +59,20 @@
   const weigh = (o, n) => { const l = OUTLOOK[o] || OUTLOOK.even; return l[Math.min(n, l.length - 1)]; };
   const missBy = w => Math.min(1.8, 0.8 + 0.6 * w); // typical miss of a one-year projection, from scripts/backtest.js
 
-  // What a player is paid and what their play is worth over the rest of the club's control.
+  // What a player is paid and what their play is worth over the rest of the club's control,
+  // or in that one season with o.one.
   // o.price: $M per win; o.outlook: now, even or later; o.keep: % of pay the old club covers.
   function value(p, year, rules, o = {}) {
     const x = at(p, year), all = [];
     if (free(p, year)) return { total: 0, pay: 0, play: 0, sd: 0, years: [], all };
     const price = o.price ?? WAR_PRICE, share = (1 - (x.paid || 0)) * (1 - (o.keep || 0) / 100);
-    for (let y = year; y <= x.end; y++) {
+    for (let y = year; y <= (o.one ? year : x.end); y++) {
       const war = wins(x, y);
       all.push({ y, war, per: price * Math.pow(1 + rules.growth / 100, y - year) * weigh(o.outlook, y - year), pay: hit(x, y, rules) * share });
     }
     all.forEach(z => { z.play = z.war * z.per; });
     // Seasons that aren't guaranteed can be dropped when they'd cost more than they return.
-    while (all.length && !(x.kind === 's' && all[all.length - 1].y <= x.signed) && all[all.length - 1].play < all[all.length - 1].pay) all.pop();
+    while (!o.one && all.length && !(x.kind === 's' && all[all.length - 1].y <= x.signed) && all[all.length - 1].play < all[all.length - 1].pay) all.pop();
     const net = l => l.reduce((s, z) => s + z.play - z.pay, 0);
     // With an opt-out, assume the player leaves if the rest is a bargain for the club and stays if it isn't.
     const early = x.out >= year ? all.filter(z => z.y <= x.out) : all, years = net(all.slice(early.length)) > 0 ? early : all;
@@ -88,7 +89,7 @@
   // Both clubs' view of a deal. o.outlook = { a, b }.
   function evaluate(lg, m, year, o) {
     const view = outlook => {
-      const v = id => { const x = value(lg.byId.get(id), year, lg.rules, { price: o.price, outlook, keep: m.keep?.[id] }); return { id, v: x.total, pay: x.pay, play: x.play, sd: x.sd, years: x.years, leaves: x.leaves }; };
+      const v = id => { const x = value(lg.byId.get(id), year, lg.rules, { price: o.price, one: o.one, outlook, keep: m.keep?.[id] }); return { id, v: x.total, pay: x.pay, play: x.play, sd: x.sd, years: x.years, leaves: x.leaves }; };
       const extra = s => (m.extra || []).filter(e => e.s === s).map(e => { const pr = lg.farm.get(e.pid), w = pr ? prospectValue(pr, { price: o.price, outlook }) : e.v; return { pid: e.pid, n: e.n, v: w, pay: 0, play: w, sd: e.n === 'Cash' ? 0 : w * 0.9, years: [] }; });
       return { a: [...m.fromA.map(v), ...extra('a')], b: [...m.fromB.map(v), ...extra('b')] };
     };
@@ -98,7 +99,7 @@
       return { gets, gives, net, pay: [sum(gets, 'pay'), sum(gives, 'pay')], play: [sum(gets, 'play'), sum(gives, 'play')], odds: sd ? phi(net / sd) : net > 0 ? 1 : net < 0 ? 0 : 0.5 };
     };
     const a = side(A.b, A.a), b = side(B.a, B.b);
-    const slack = Math.max(5, Math.max(...[...A.a, ...A.b].map(z => Math.abs(z.v)), 0) * 0.1), win = x => x.net > slack, lose = x => x.net < -slack;
+    const slack = Math.max(o.one ? 3 : 5, Math.max(...[...A.a, ...A.b].map(z => Math.abs(z.v)), 0) * 0.1), win = x => x.net > slack, lose = x => x.net < -slack;
     const verdict = win(a) && win(b) ? 'both' : lose(a) && lose(b) ? 'neither' : !win(a) && !win(b) && !lose(a) && !lose(b) ? 'fair' : a.net > b.net ? 'a' : 'b';
     return { a, b, slack, verdict, gap: round((a.net - b.net) / 2) };
   }

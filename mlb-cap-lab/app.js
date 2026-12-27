@@ -131,9 +131,8 @@
       .map(([a, b]) => `<div><strong>${a}</strong><span>${b}</span></div>`).join('');
     $('tyears').innerHTML = yearRows(S.team, [2027, 2028, 2029, 2030, 2031]);
     const worth = x => E.wins(x.p, S.year) * V.price;
-    const yrs = [0, 1, 2, 3, 4].map(n => S.year + n).filter(y => y <= E.LAST).map(y => { const o = E.payroll(lg, S.team, y).own, k = Math.pow(1 + S.rules.growth / 100, y - S.year); return { y, pay: o.reduce((a, x) => a + x.hit, 0), play: o.reduce((a, x) => a + E.wins(x.p, y) * V.price * k, 0) }; });
     const over = r.own.filter(x => x.hit - worth(x) >= 1);
-    $('tbal').innerHTML = `<p class="lead">${over.length ? `${plural(over.length, 'player')} overpaid in ${S.year}, by ${sv(over.reduce((a, x) => a + x.hit - worth(x), 0))} combined.` : `Nobody is overpaid in ${S.year}.`} Balance for everyone under contract, play worth minus pay:</p>${byYear(yrs)}`;
+    $('tbal').innerHTML = `<p class="lead">${over.length ? `${plural(over.length, 'player')} overpaid in ${S.year}, by ${sv(over.reduce((a, x) => a + x.hit - worth(x), 0))} combined.` : `Nobody is overpaid in ${S.year}.`} Everyone under contract: ${wordTag(r.own.reduce((a, x) => a + worth(x) - x.hit, 0))}.</p>`;
     $('tfix').disabled = !r.over;
     $('tsheet').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th class="m">Pos</th><th class="r m">Age</th><th class="r">Paid</th><th class="r">Play worth</th><th class="r">${S.year} balance</th><th class="r m">Through</th></tr></thead><tbody>`
       + r.own.map(x => `<tr><td>${link(x.p)}${tags(x.p)}</td><td class="m">${x.p.pos}</td><td class="r m">${x.p.age}</td><td class="r">${x.reserve ? 'reserve' : M(x.hit, 2)}</td><td class="r">${M(worth(x))}</td><td class="r">${x.reserve ? '' : wordTag(worth(x) - x.hit)}</td><td class="r m">${x.p.end}</td></tr>`).join('')
@@ -191,47 +190,34 @@
 
   // ---------- pay versus play ----------
   const EXTRAS = [['Top-100 prospect', 25], ['Draft pick, first round', 12], ['Lottery ticket', 2], ['Cash', 5]]; // rough, editable starting points
-  const TIMES = [['now', 'Contending: next two seasons matter most'], ['even', 'In between'], ['later', 'Rebuilding: later seasons matter most']];
-  const val = (p, o = {}) => E.value(p, S.year, S.rules, { price: V.price, ...o });
+  const TIMES = [['now', 'Contending: wins this season matter most'], ['even', 'In between'], ['later', 'Rebuilding: prospects matter most']];
+  const val = (p, o = {}) => E.value(p, S.year, S.rules, { price: V.price, one: true, ...o });
   const tv = p => val(p).total, pv = pr => E.prospectValue(pr, { price: V.price });
   const sv = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toFixed(Math.abs(n) < 10 ? 1 : 0) + 'M';
   const word = d => Math.abs(d) < 1 ? 'fair pay' : `${sv(Math.abs(d))} ${d > 0 ? 'bargain' : 'overpaid'}`;
   const wordTag = d => `<b class="wd${d <= -1 ? ' bad' : d >= 1 ? ' low' : ''}">${word(d)}</b>`;
-  // One season's balance: what the play is worth that year minus the pay.
-  const signed = d => Math.abs(d) < 0.05 ? 'even' : (d > 0 ? '+' : '-') + sv(Math.abs(d));
-  const byYear = l => `<div class="by">${l.map(z => { const d = z.play - z.pay; return `<span>${z.y} <b class="${d <= -1 ? 'bad' : d >= 1 ? 'low' : ''}">${signed(d)}</b></span>`; }).join('')}</div>`;
   // Two bars on one scale: what a player is paid and what the play is worth.
   const duo = (pay, play, max) => `<div class="duo"><span>Paid</span><span class="db"><i class="dpay" style="width:${pay / max * 100}%"></i></span><b>${sv(pay)}</b><span>Play worth</span><span class="db"><i class="dplay" style="width:${play / max * 100}%"></i></span><b>${sv(play)}</b></div>`;
-  const evalTrade = () => E.evaluate(lg, tradeMove(), S.year, { price: V.price, outlook: { a: V.a, b: V.b } });
+  const evalTrade = () => E.evaluate(lg, tradeMove(), S.year, { price: V.price, one: true, outlook: { a: V.a, b: V.b } });
   function drawValue(any) {
     const A = team(T.a), B = team(T.b), ev = evalTrade(), who = { a: A, b: B };
     $('vo-price').textContent = M(V.price); $('v-price').value = V.price;
     for (const k of ['a', 'b']) { $('vl-' + k).textContent = who[k].name + ' are'; $('v-' + k).innerHTML = TIMES.map(([d, n]) => `<option value="${d}"${V[k] === d ? ' selected' : ''}>${n}</option>`).join(''); }
-    $('vhead').textContent = !any ? 'Pay versus play' : ev.verdict === 'fair' ? 'A fair trade' : ev.verdict === 'both' ? 'Both teams come out ahead' : ev.verdict === 'neither' ? 'Both teams come out behind' : `The ${who[ev.verdict].short} win this trade`;
+    const when = T.extra.length ? '' : ` in ${S.year}`; // prospects bring value beyond this season
+    $('vhead').textContent = !any ? 'Pay versus play' : ev.verdict === 'fair' ? `A fair trade${when}` : ev.verdict === 'both' ? 'Both teams come out ahead' : ev.verdict === 'neither' ? 'Both teams come out behind' : `The ${who[ev.verdict].short} win this trade${when}`;
     const up = ev.a.odds >= ev.b.odds ? 'a' : 'b', pct = Math.min(95, Math.max(5, Math.round(ev[up].odds * 20) * 5));
-    $('vsub').textContent = !any ? 'Pick players below to compare what each one is paid with what their play is worth.'
+    $('vsub').textContent = !any ? `Pick players below to compare what each one is paid in ${S.year} with what their play is worth.`
       : `The ${A.short} come out ${sv(Math.abs(ev.a.net))} ${ev.a.net < 0 ? 'behind' : 'ahead'}, the ${B.short} ${sv(Math.abs(ev.b.net))} ${ev.b.net < 0 ? 'behind' : 'ahead'}. Projections miss, so call it ${pct === 80 || pct === 85 ? "an" : "a"} ${pct}% chance the ${who[up].short} end up better off.`;
-    const top = Math.max(1, ...['a', 'b'].flatMap(k => [...ev[k].gets, ...ev[k].gives].flatMap(z => [z.pay, z.play])));
+    const top = Math.max(1, ...['a', 'b'].flatMap(k => [...ev[k].gets, ...ev[k].gives].filter(z => z.id != null).flatMap(z => [z.pay, z.play])));
     const item = z => {
-      const pr = lg.farm.get(z.pid), p = z.id != null && E.at(lg.byId.get(z.id), S.year), n = z.years.length;
-      const sub = p ? n ? `${plural(n, 'season')}, through ${z.years[n - 1].y}. ${z.years[0].war.toFixed(1)} wins in ${S.year}.${z.leaves ? ' Likely to opt out then.' : ''}` : 'Not worth a roster spot at this pay.' : pr ? `${pr.pos}, age ${pr.age}, grade ${pr.fv}. Prospects cost almost nothing against the cap.` : '';
-      return `<div class="vi"><div class="vt"><span>${p ? `<button class="link" data-p="${z.id}">${esc(p.name)}</button>` : `<b>${esc(z.n)}</b>`}</span>${p ? wordTag(z.v) : `<b class="low">${sv(z.v)} value</b>`}</div>${p ? duo(z.pay, z.play, top) : duo(0, z.play, top)}<p class="lead">${sub}</p>${n > 1 ? byYear(z.years) : ''}</div>`;
+      const pr = lg.farm.get(z.pid), p = z.id != null && E.at(lg.byId.get(z.id), S.year);
+      const sub = p ? `${z.years[0].war.toFixed(1)} wins expected in ${S.year}. Under contract through ${p.end}.` : pr ? `${pr.pos}, age ${pr.age}, grade ${pr.fv}. This is long-term trade value, not ${S.year} play.` : '';
+      return `<div class="vi"><div class="vt"><span>${p ? `<button class="link" data-p="${z.id}">${esc(p.name)}</button>` : `<b>${esc(z.n)}</b>`}</span>${p ? wordTag(z.v) : `<b class="low">${sv(z.v)} value</b>`}</div>${p ? duo(z.pay, z.play, top) : ''}<p class="lead">${sub}</p></div>`;
     };
     $('vsides').innerHTML = !any ? '' : ['a', 'b'].map(k => {
-      const x = ev[k], line = (n, i) => `<div class="tot"><span>${n}</span><span>paid ${sv(x.pay[i])}</span><span>play worth ${sv(x.play[i])}</span></div>`;
+      const x = ev[k], line = (n, i) => `<div class="tot"><span>${n}</span><span>paid ${sv(x.pay[i])}</span><span>worth ${sv(x.play[i])}</span></div>`;
       return `<div><h3>${esc(who[k].name)} get</h3>${x.gets.length ? x.gets.map(item).join('') : '<p class="lead">Nothing yet</p>'}<div class="sum">${line('Coming in', 0)}${line('Going out', 1)}<div class="tot net"><span>Overall</span><span></span><span>${sv(Math.abs(x.net))} ${x.net < 0 ? 'behind' : 'ahead'}</span></div></div></div>`;
     }).join('');
-    // Season by season for the first team; the second team's changes are the mirror image.
-    let yrs = '';
-    if (T.pa.size + T.pb.size) {
-      const after = E.league(base, { ...S, moves: [...S.moves, tradeMove()] }), w = (l, y) => l.reduce((s, z) => s + (z.years.find(q => q.y === y)?.war || 0), 0);
-      yrs = `<h3>Season by season for the ${esc(A.short)}</h3><p class="lead">The ${esc(B.short)} get the opposite. Balance is play worth minus pay for the players in the deal, so a minus means overpaying that season.${ev.a.gets.concat(ev.a.gives).some(z => z.id == null) ? ' Prospects, picks and cash are left out.' : ''}</p><table><thead><tr><th>Season</th><th class="r">Expected wins</th><th class="r">Payroll</th><th class="r">Balance</th></tr></thead><tbody>${[0, 1, 2, 3, 4].map(n => S.year + n).filter(y => y <= E.LAST).map(y => {
-        const d = w(ev.a.gets, y) - w(ev.a.gives, y), c = E.payroll(after, T.a, y).total - E.payroll(lg, T.a, y).total;
-        const bal = l => l.reduce((t, z) => { const q = z.years.find(q => q.y === y); return t + (q ? q.play - q.pay : 0); }, 0), e = bal(ev.a.gets) - bal(ev.a.gives);
-        return `<tr><td>${y}</td><td class="r">${Math.abs(d) < 0.05 ? 'same' : (d > 0 ? '+' : '-') + Math.abs(d).toFixed(1)}</td><td class="r">${Math.abs(c) < 0.05 ? 'same' : (c > 0 ? '+' : '-') + M(Math.abs(c))}</td><td class="r"><b class="${e <= -1 ? 'bad' : e >= 1 ? 'low' : ''}">${signed(e)}</b></td></tr>`;
-      }).join('')}</tbody></table>`;
-    }
-    $('vyears').innerHTML = yrs;
     let out = '';
     if (any && (ev.verdict === 'a' || ev.verdict === 'b')) { // the side that is ahead adds about half the difference
       const k = ev.verdict, t = T[k], need = Math.abs(ev.gap), near = l => l.filter(x => x.v > 1 && Math.abs(x.v - need) <= Math.max(5, need * 0.3)).sort((x, y) => Math.abs(x.v - need) - Math.abs(y.v - need)).slice(0, 3);
@@ -304,13 +290,13 @@
     const cost = p => E.free(p, S.year) ? E.market(p, S.rules) : hits.get(p.id) || 0;
     const free = p => E.free(p, S.year), club = p => free(p) ? E.FA : p.team;
     let list = lg.players.map(p => E.at(p, S.year)).filter(p => (ft === '' || club(p) === +ft) && (!fp || p.pos === fp) && (!q || p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
-    if (['tv', 'low', 'ytv', 'ylow'].includes(so)) list = list.filter(p => !free(p));
-    const play = p => E.wins(p, S.year) * V.price, bal = p => play(p) - cost(p), tvs = new Map(list.map(p => [p.id, tv(p)]));
-    const key = { hit: cost, play, tv: p => tvs.get(p.id), low: p => -tvs.get(p.id), ytv: p => bal(p), ylow: p => -bal(p) }[so], whole = so === 'tv' || so === 'low';
+    if (so === 'tv' || so === 'low') list = list.filter(p => !free(p));
+    const play = p => E.wins(p, S.year) * V.price, bal = p => play(p) - cost(p);
+    const key = { hit: cost, play, tv: bal, low: p => -bal(p) }[so];
     list.sort((a, b) => key(b) - key(a));
-    $('pcount').textContent = `${plural(list.length, 'player')}. Paid and play worth are for ${S.year}, with a win priced at ${M(V.price)}. Whole contract adds up every season left.`;
-    $('plist').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th>Team</th><th class="m">Pos</th><th class="r m">Age</th><th class="r">Paid</th><th class="r">Play worth</th><th class="r${whole ? ' m' : ''}">${S.year} balance</th><th class="r m">Through</th><th class="r${whole ? '' : ' m'}">Whole contract</th></tr></thead><tbody>`
-      + list.slice(0, shown).map(p => `<tr><td>${link(p)}${tags(p)}</td><td>${free(p) ? 'Free' : team(p.team).abbr}</td><td class="m">${p.pos}</td><td class="r m">${p.age}</td><td class="r">${free(p) ? 'asks ' : ''}${M(cost(p))}</td><td class="r">${M(play(p))}</td><td class="r${whole ? ' m' : ''}">${free(p) ? '' : wordTag(bal(p))}</td><td class="r m">${free(p) ? '' : p.end}</td><td class="r${whole ? '' : ' m'}">${free(p) ? '' : wordTag(tvs.get(p.id))}</td></tr>`).join('') + '</tbody></table>';
+    $('pcount').textContent = `${plural(list.length, 'player')}. Paid and play worth are for ${S.year}, with a win priced at ${M(V.price)}.`;
+    $('plist').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th>Team</th><th class="m">Pos</th><th class="r m">Age</th><th class="r">Paid</th><th class="r">Play worth</th><th class="r">${S.year} balance</th><th class="r m">Through</th></tr></thead><tbody>`
+      + list.slice(0, shown).map(p => `<tr><td>${link(p)}${tags(p)}</td><td>${free(p) ? 'Free' : team(p.team).abbr}</td><td class="m">${p.pos}</td><td class="r m">${p.age}</td><td class="r">${free(p) ? 'asks ' : ''}${M(cost(p))}</td><td class="r">${M(play(p))}</td><td class="r">${free(p) ? '' : wordTag(bal(p))}</td><td class="r m">${free(p) ? '' : p.end}</td></tr>`).join('') + '</tbody></table>';
     $('more').hidden = list.length <= shown;
   }
   $('more').onclick = () => { shown += 100; drawPlayers(); };
@@ -337,8 +323,8 @@
     const ask = Math.min(top(!free), free ? E.market(p, r) : Math.max(p.aav, r.min));
     $('dbody').innerHTML = `<div class="dh"><div><h3 id="dtitle">${esc(p.name)}</h3><p class="lead">${p.pos}, age ${p.age}, ${p.war.toFixed(1)} WAR in 2026. ${free ? `Free agent${S.year > E.FIRST ? ` in ${S.year}` : ''}` : esc(team(p.team).name)}${p.est ? '. Pay is an estimate' : ''}</p></div><button type="button" data-x>Close</button></div>`
       + (free ? '' : (() => {
-        const v = val(p), l = v.all.slice(0, 15), top = Math.max(1, ...l.flatMap(z => [z.pay, z.play])), cut = v.leaves;
-        return `<div class="headline">${wordTag(v.total)}<span>Paid ${sv(v.pay)} for play worth ${sv(v.play)}${v.years.length ? `, ${v.years[0].y === v.years[v.years.length - 1].y ? v.years[0].y : v.years[0].y + ' to ' + v.years[v.years.length - 1].y}` : ''}${v.years.length > 1 ? `. That averages ${Math.abs(v.total / v.years.length) < 1 ? 'fair pay' : word(v.total / v.years.length) + ' a year'}` : ''}</span></div>${cut ? `<p class="lead">Likely to opt out after ${cut}, so later seasons aren't counted.</p>` : ''}<div class="ys">${l.map(z => `<div class="${cut && z.y > cut ? 'off' : ''}"><p><b>${z.y}</b>${wordTag(z.play - z.pay)}</p>${duo(z.pay, z.play, top)}</div>`).join('')}</div>`;
+        const v = val(p);
+        return `<div class="headline">${wordTag(v.total)}<span>${S.year} pay against ${S.year} play. Under contract through ${E.at(p, S.year).end}.</span></div><div class="ys">${duo(v.pay, v.play, Math.max(1, v.pay, v.play))}</div>`;
       })())
       + `<form id="f-sign"><b>${free ? 'Sign this player' : 'Give a new contract'}</b><div class="two">${free ? `<label>Team<select id="s-team">${teamOpts(S.team)}</select></label>` : ''}<label>Salary per year, $M<input id="s-aav" type="number" inputmode="decimal" step="0.1" min="0" value="${ask.toFixed(1)}"></label><label>Years from ${S.year}<input id="s-yrs" type="number" inputmode="numeric" min="1" max="15" value="${free ? 1 : Math.max(1, Math.min(r.homeYears || 15, p.end - S.year + 1))}"></label></div><p class="err" id="s-err" role="status"></p><button class="go">${free ? 'Sign' : 'Change contract'}</button></form>`
       + (free ? '' : `<form id="f-move"><b>Trade this player</b><div class="two"><label>To<select id="m-team">${teamOpts(-1, p.team)}</select></label><label>${team(p.team).abbr} keep paying, %<input id="m-keep" type="number" inputmode="numeric" min="0" max="100" value="0"></label></div><p class="err" id="m-err" role="status"></p><button class="go">Trade</button></form>

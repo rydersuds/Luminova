@@ -99,3 +99,7 @@ test('a graded prospect is worth about the same on or off the 40-man roster', ()
   const p = base.players.find(p => p.fv === '55' && p.kind === 'p' && !p.war && p.age <= 23), v = E.value(p, 2027, R).total, g = E.prospectValue({ fv: '55', pos: p.pos });
   assert.ok(Math.abs(v - g) < g * 0.6, `${p.name} ${v} vs ${g}`);
 });
+test('a single-season balance counts only that season', () => {
+  const v = E.value(guy, 2027, R, { price: 10, one: true }); assert.equal(v.pay, 10); assert.equal(v.play, 30); assert.equal(v.years.length, 1);
+  assert.equal(E.value({ ...guy, kind: 'p', aav: 0, signed: 0, arb: 2029, end: 2032, proj: 0 }, 2027, R, { one: true }).total, -R.min);
+});

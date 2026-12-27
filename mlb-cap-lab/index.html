@@ -73,14 +73,13 @@
       <p class="lead" id="vsub"></p>
       <div id="vsides"></div>
       <div id="veven"></div>
-      <div id="vyears"></div>
       <details id="vopts"><summary>Change how value is measured</summary>
         <div class="vset">
           <label for="v-price"><span>Price of one win<output id="vo-price"></output></span><input type="range" id="v-price" min="4" max="15" step="0.5"></label>
           <label><span id="vl-a"></span><select id="v-a"></select></label>
           <label><span id="vl-b"></span><select id="v-b"></select></label>
         </div>
-        <p class="lead"><b>Paid</b> is the cap hit for every season left on the contract, in real dollars. <b>Play worth</b> is the wins we expect in those seasons times the price of a win. The difference is what a team gains or loses by having the player. A win costs about $12M, which is what this winter's free agents worked out to. A contender counts the next two seasons as worth more, and a rebuilder counts later ones as worth more. Injuries still to come, no-trade clauses and fit aren't included, so change a player's projection if you know better.</p>
+        <p class="lead"><b>Paid</b> is the cap hit for the season you're viewing. <b>Play worth</b> is the wins we expect that season times the price of a win. The balance is the difference. A win costs about $12M, which is what this winter's free agents worked out to. Later seasons on a contract aren't counted, so check how long a deal runs. Prospects count at their long-term trade value. Injuries still to come, no-trade clauses and fit aren't included, so change a player's projection if you know better.</p>
       </details>
     </div>
     <div class="band"><div id="sides"></div></div>
@@ -93,7 +92,7 @@
         <label>Search<input id="q" type="search" placeholder="Player name" autocomplete="off"></label>
         <label>Team<select id="fteam"></select></label>
         <label>Position<select id="fpos"></select></label>
-        <label>Sort<select id="fsort"><option value="hit">Highest paid</option><option value="play">Best play</option><option value="ylow">Most overpaid, this season</option><option value="low">Most overpaid, whole contract</option><option value="ytv">Biggest bargain, this season</option><option value="tv">Biggest bargain, whole contract</option></select></label>
+        <label>Sort<select id="fsort"><option value="hit">Highest paid</option><option value="play">Best play</option><option value="low">Most overpaid</option><option value="tv">Biggest bargain</option></select></label>
       </div>
       <p class="lead" id="pcount"></p>
       <div id="plist"></div>
