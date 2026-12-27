@@ -1,0 +1,31 @@
+team,season,amount,note
+BOS,2027,0.25,Incentives
+BOS,2027,-1,Whitlock AAV adjustment (credited for unpaid buyout)
+KC,2027,0.2,Incentives
+KC,2027,-1.62,Maikel Garcia AAV credit (AAV of money they actually paid ended up lower)
+KC,2028,-1.62,Maikel Garcia AAV credit (AAV of money they actually paid ended up lower)
+KC,2029,-1.62,Maikel Garcia AAV credit (AAV of money they actually paid ended up lower)
+KC,2030,-1.62,Maikel Garcia AAV credit (AAV of money they actually paid ended up lower)
+MIN,2027,0.03,Incentives
+MIN,2027,0.67,Correa AAV adjustment
+MIN,2028,0.67,Correa AAV adjustment
+SEA,2027,0.5,Incentives
+SEA,2027,-6.51,Luis Castillo CBT credit (AAV of money they actually paid ended up lower)
+TB,2027,-0.5,Rasmussen AAV adjustment (credited for unpaid buyout)
+TEX,2027,1,Marcus Semien AAV adjustment (AAV of money they actually paid ended up higher)
+TEX,2028,1,Marcus Semien AAV adjustment (AAV of money they actually paid ended up higher)
+AZ,2027,1.75,Incentives
+ATL,2027,-10,Acuña AAV adjustment (credited for unpaid buyout)
+COL,2027,-0.8,McMahon AAV adjustment (credited because AAV of money they actually paid ended up lower)
+MIA,2027,-2,Alcantara AAV adjustment (credited for unpaid buyout)
+LAD,2027,3.75,Incentives
+NYM,2027,-5,Bichette AAV adjustment (credited for unpaid buyout)
+PIT,2027,-0.02,Hayes AAV adjustment (credited because AAV of money they actually paid ended up lower)
+PIT,2028,-0.02,Hayes AAV adjustment (credited because AAV of money they actually paid ended up lower)
+PIT,2029,-0.02,Hayes AAV adjustment (credited because AAV of money they actually paid ended up lower)
+STL,2027,-2.5,Willson Contreras AAV credit (AAV of money they actually paid ended up lower)
+STL,2027,9.61,Nolan Arenado AAV debit (AAV of money they actually paid ended up higher)
+SD,2027,0.7,Incentives
+SD,2027,-4,Michael King AAV adjustment (AAV of money they actually paid ended up lower)
+SD,2027,-0.2,Hart AAV adjustment (credited for unpaid buyout)
+SF,2027,-1.29,Jordan Hicks AAV adjustment (credited because AAV of money they actually paid ended up lower)

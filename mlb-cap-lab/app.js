@@ -1,0 +1,348 @@
+{
+  const E = CapEngine, $ = id => document.getElementById(id), DATA = CAP_DATA;
+  const base = { teams: DATA.teams, players: DATA.rows.map(r => Object.fromEntries(DATA.cols.map((c, i) => [c, r[i]]))) };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const M = (n, d = 1) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toFixed(d) + 'M';
+  const big = n => n >= 1000 ? '$' + (n / 1000).toFixed(2) + ' billion' : '$' + Math.round(n) + ' million';
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const team = i => base.teams[i];
+  const VIEWS = ['league', 'team', 'trade', 'players', 'saved'];
+
+  // ---------- state ----------
+  const KEY = 'capLab.v1', SAVES = 'capLab.saves.v1';
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+  const fresh = () => ({ name: 'My scenario', rules: { ...E.PRESETS.owners }, moves: [], year: E.FIRST, team: Math.max(0, base.teams.findIndex(t => t.abbr === 'LAD')) });
+  let S = E.clean(read(KEY), base) || fresh();
+  let saves = (read(SAVES) || []).map(s => ({ id: String(s.id), at: +s.at || 0, s: E.clean(s.s, base) })).filter(x => x.s);
+  let past = [], future = [], lg, rows, shown = 60;
+  let T = { a: S.team, b: S.team === 0 ? 1 : 0, pa: new Set(), pb: new Set(), keep: {} };
+
+  const change = (fn, msg) => { // everything undoable goes through here
+    past.push(JSON.stringify(S)); if (past.length > 100) past.shift(); future = [];
+    fn(); draw(); if (msg) toast(msg);
+  };
+  let tt; const toast = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 4200); };
+  const setRules = (r) => { S.rules = { ...S.rules, ...r }; if (S.rules.floor > S.rules.cap) S.rules.floor = S.rules.cap; };
+
+  // ---------- shared bits ----------
+  const capWord = l => l.type === 'hard' ? 'cap' : 'tax line';
+  const gap = r => r.over ? `<span class="gap o">${M(r.over)} <span class="w">over</span></span>`
+    : r.under ? `<span class="gap u">${M(r.under)} <span class="w">short</span></span>` : `<span class="gap">${r.lines.none ? '' : M(r.room) + ' <span class="w">room</span>'}</span>`;
+  const scale = rs => Math.max(...rs.map(r => Math.max(r.total, r.lines.none ? r.lines.floor : r.lines.cap))) * 1.04;
+  const track = (r, max) => `<span class="track"><i class="${r.status}" style="width:${r.total / max * 100}%"></i>${r.lines.none ? '' : `<u style="left:${r.lines.cap / max * 100}%"></u>`}${r.lines.floor ? `<u class="f" style="left:${r.lines.floor / max * 100}%"></u>` : ''}</span>`;
+  const kindTag = p => p.kind === 'a' ? 'arbitration' : p.kind === 'p' ? 'pre-arb' : '';
+  const tags = p => [kindTag(p), p.out ? `can leave after ${p.out}` : '', p.est ? 'estimate' : ''].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
+
+  // ---------- league ----------
+  function drawLeague() {
+    const s = E.summary(rows), l = rows[0].lines, w = capWord(l), n = S.rules.start > S.year;
+    $('finding').textContent = l.none ? `No cap, ${s.under ? plural(s.under, 'team') + ' under the floor' : 'and nobody under the floor'}` : s.over || s.under
+      ? `${s.over ? plural(s.over, 'team') + ` over the ${w}` : `Nobody is over the ${w}`}${l.floor ? `, ${s.under ? plural(s.under, 'team') + ' under the floor' : 'nobody under the floor'}` : ''}`
+      : 'Every team fits the rules';
+    const bits = [];
+    if (n) bits.push(`These rules start in ${S.rules.start}, so ${S.year} still uses the $244M luxury tax line.`);
+    if (s.shed) bits.push(l.type === 'hard' ? `Over-cap teams would have to shed ${big(s.shed)}.` : `They would owe ${big(s.tax)} in tax.`);
+    if (s.spend) bits.push(`Teams under the floor would have to add ${big(s.spend)}.`);
+    if (S.year > E.FIRST) bits.push(`${S.year} counts players already under team control, with open jobs at the minimum.`);
+    $('findsub').textContent = bits.join(' ');
+    const max = scale(rows), sort = $('sort').value;
+    const order = rows.map((r, i) => ({ r, t: team(i), i }));
+    order.sort((a, b) => sort === 'name' ? a.t.name.localeCompare(b.t.name) : sort === 'room' ? b.r.room - a.r.room
+      : sort === 'div' ? a.t.div.localeCompare(b.t.div) || b.r.total - a.r.total : b.r.total - a.r.total);
+    let dv = '';
+    $('rows').innerHTML = `<div class="axis" aria-hidden="true"><b></b><div>${l.floor ? `<span class="flr" style="left:${l.floor / max * 100}%">Floor<br>${M(l.floor)}</span>` : ''}${l.none ? '' : `<span class="cap" style="left:${l.cap / max * 100}%">${l.type === 'hard' ? 'Cap' : 'Tax line'}<br>${M(l.cap)}</span>`}</div></div>`
+      + order.map(({ r, t, i }) => (sort === 'div' && t.div !== dv ? `<div class="dv">${dv = t.div}</div>` : '')
+        + `<button class="row" data-team="${i}" title="Open the ${esc(t.name)} cap sheet"><b><span class="full">${esc(t.short)}</span><span class="abbr">${t.abbr}</span></b>${track(r, max)}<span class="num">${Math.round(r.total)}</span>${gap(r)}</button>`).join('');
+  }
+
+  const biggest = () => rows.reduce((a, r) => r.total > a.total ? r : a);
+  const grouped = moves => { const g = Date.now(); return moves.map(m => ({ ...m, g })); };
+  function legalize(only) {
+    const o = E.fixOver(base, S, S.year, only);
+    const next = { ...S, moves: [...S.moves, ...o.moves] };
+    const u = only == null ? E.fixUnder(base, next, S.year) : { moves: [], stuck: [] };
+    const all = grouped([...o.moves, ...u.moves]);
+    if (!all.length) return toast(only == null ? 'Nothing to fix, or no team has room to help.' : 'No other team has room for these contracts.');
+    const stuck = o.stuck.length + u.stuck.length;
+    change(() => S.moves.push(...all), `${plural(o.moves.length, 'contract')} moved, ${plural(u.moves.length, 'free agent')} signed.${stuck ? ` ${plural(stuck, 'team')} still outside the lines.` : ''}`);
+  }
+  const IDEAS = [
+    ['Make every team legal', 'Over-cap teams give away their worst contracts. Under-floor teams sign the best free agents.', () => legalize()],
+    [() => `Break up the ${team(biggest().team).short}`, 'Move contracts until the biggest payroll fits under the cap.', () => legalize(biggest().team)],
+    ['A much tighter cap: $200M', 'Same rules, but the ceiling drops to $200M and the floor to $140M.', () => change(() => setRules({ name: 'Tight cap', type: 'hard', cap: 200, floor: 140 }), 'Cap set to $200M, floor to $140M.')],
+    ['A generous cap: $300M', 'Would any big spender still have to cut?', () => change(() => setRules({ name: 'Generous cap', type: 'hard', cap: 300, floor: 180 }), 'Cap set to $300M, floor to $180M.')],
+    ['A floor with no cap', 'Everyone must spend $180M and nobody is stopped at the top.', () => change(() => setRules({ name: 'Floor only', type: 'soft', cap: 900, floor: 180.2, tax: 0, maxPct: 0, homePct: 0, maxYears: 0, homeYears: 0 }), 'Cap removed, floor set to $180.2M.')],
+    ['Amnesty releases', 'Teams can release anyone and owe nothing against the cap.', () => change(() => setRules({ dead: 0 }), 'Released players no longer count.')],
+    ['Ohtani counts at $70M', "Ignore the deferred-money discount on Shohei Ohtani's contract.", () => {
+      const p = lg.players.find(x => x.name === 'Shohei Ohtani'); if (!p) return;
+      change(() => S.moves.push({ t: 'edit', p: p.id, aav: 70, start: E.FIRST, end: Math.max(p.end, 2033) }), 'Ohtani now counts at $70M a year.');
+    }],
+    ['Wait until 2028', "Follow the owners' timetable and look at who is already committed.", () => change(() => { setRules({ start: 2028 }); S.year = 2028; }, 'Rules start in 2028. Showing 2028.')],
+  ];
+  $('ideas').onclick = e => { const b = e.target.closest('button'); if (b) { IDEAS[b.dataset.i][2](); window.scrollTo({ top: 0 }); } };
+
+  const FIELDS = [
+    ['type', 'Kind of limit', 'select', [['hard', 'Hard cap: nobody may go over'], ['soft', 'Soft line: going over costs tax']]],
+    ['cap', 'Cap or tax line', 100, 500, 0.1, v => v >= 900 ? 'None' : M(v)], ['floor', 'Floor', 0, 300, 0.1, v => v ? M(v) : 'None'],
+    ['growth', 'Yearly growth', 0, 12, 0.5, v => v + '%'], ['start', 'First season', E.FIRST, 2030, 1, v => v],
+    ['maxPct', 'Maximum salary, share of cap', 0, 40, 1, v => v ? v + '%' : 'None'], ['maxYears', 'Longest new contract', 0, 15, 1, v => v ? plural(v, 'year') : 'No limit'],
+    ['homePct', 'Maximum salary, staying put', 0, 40, 1, v => v ? v + '%' : 'None'], ['homeYears', 'Longest contract, staying put', 0, 15, 1, v => v ? plural(v, 'year') : 'No limit'],
+    ['min', 'Minimum salary', 0.5, 3, 0.01, v => M(v, 2)], ['tax', 'Tax on each dollar over (soft line only)', 0, 150, 5, v => v + '%'],
+    ['dead', 'Share still owed on released players', 0, 100, 5, v => v + '%'], ['benefits', 'Benefits charged to every team', 0, 30, 0.5, v => M(v)],
+  ];
+  $('rules').innerHTML = FIELDS.map(([k, name, a, b, step]) => a === 'select'
+    ? `<label>${name}<select id="r-${k}">${b.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></label>`
+    : `<label for="r-${k}"><span>${name}<output id="o-${k}"></output></span><input type="range" id="r-${k}" min="${a}" max="${b}" step="${step}"></label>`).join('');
+  $('rules').onsubmit = e => e.preventDefault();
+  let dragging = null;
+  $('rules').oninput = e => {
+    const k = e.target.id.slice(2);
+    if (dragging !== k) { past.push(JSON.stringify(S)); future = []; dragging = k; }
+    S.rules.name = 'Custom rules'; setRules({ [k]: k === 'type' ? e.target.value : +e.target.value }); draw();
+  };
+  $('rules').onchange = () => { dragging = null; };
+  function drawRules() {
+    for (const [k, , a, , , f] of FIELDS) { $('r-' + k).value = S.rules[k]; if (a !== 'select') $('o-' + k).textContent = f(S.rules[k]); }
+    const id = Object.keys(E.PRESETS).find(k => Object.keys(E.PRESETS[k]).every(x => E.PRESETS[k][x] === S.rules[x]));
+    $('preset').innerHTML = Object.entries(E.PRESETS).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join('') + (id ? '' : `<option value="" selected>${esc(S.rules.name === E.PRESETS.owners.name ? 'Custom rules' : S.rules.name)}</option>`);
+    if (id) $('preset').value = id;
+    $('rulenote').textContent = {
+      owners: 'The owners offered a $258.2M cap and $180.2M floor starting in 2028. This applies them to 2027 rosters so you can see the effect now. Set First season to 2028 to follow their timetable.',
+      may: 'The opening offer from May 2026: a $245.3M cap and $171.2M floor from 2027.',
+      union: 'The players reject a cap. They proposed a $300M tax line rising $15M a year (shown here as 5%) and a tax on low spenders, shown here as a $150M floor.',
+      now: 'What happens if nothing changes: a $244M tax line and no floor. The real tax rate depends on how far and how often a team goes over; this uses one rate.',
+    }[id] || 'Your own rules. Pick a preset at the top to go back.';
+  }
+
+  // ---------- team ----------
+  function yearRows(t, years, label) {
+    const rs = years.map(y => E.payroll(lg, t, y)), max = scale(rs);
+    return rs.map(r => `<div class="yr${r.year === S.year ? ' on' : ''}"><b>${label ? label(r) : r.year}</b>${track(r, max)}<span class="num">${Math.round(r.total)}</span>${gap(r)}</div>`).join('');
+  }
+  const link = p => `<button class="link" data-p="${p.id}">${esc(p.name)}</button>`;
+  function drawTeam() {
+    const r = rows[S.team], t = team(S.team), w = capWord(r.lines);
+    $('tname').textContent = t.name; $('teampick').value = S.team;
+    $('tstats').innerHTML = [[M(r.total), `${S.year} payroll`], ...(r.lines.none ? [] : [[M(Math.abs(r.room)), r.room < 0 ? `over the ${w}` : `under the ${w}`]]),
+      ...(r.under ? [[M(r.under), 'short of the floor']] : []), ...(r.tax ? [[M(r.tax), 'tax owed']] : []), ...(r.dead ? [[M(r.dead), 'owed to departed players']] : []), [r.own.length, `under contract${r.open ? `, ${r.open} jobs open` : ''}`]]
+      .map(([a, b]) => `<div><strong>${a}</strong><span>${b}</span></div>`).join('');
+    $('tyears').innerHTML = yearRows(S.team, [2027, 2028, 2029, 2030, 2031]);
+    $('tfix').disabled = !r.over;
+    $('tsheet').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th>Pos</th><th class="r m">Age</th><th class="r">WAR</th><th class="r">Cap hit</th><th class="r">Through</th></tr></thead><tbody>`
+      + r.own.map(x => `<tr><td>${link(x.p)}${tags(x.p)}</td><td>${x.p.pos}</td><td class="r m">${x.p.age}</td><td class="r">${x.p.war.toFixed(1)}</td><td class="r">${x.reserve ? 'reserve' : M(x.hit, 2)}</td><td class="r">${x.p.end}</td></tr>`).join('')
+      + r.gone.map(c => `<tr><td>${esc(c.player.name)}<span class="tag">${c.why}</span></td><td>${c.player.pos}</td><td class="m"></td><td></td><td class="r">${M(c.hit, 2)}</td><td class="r">${c.player.end}</td></tr>`).join('')
+      + r.adj.map(a => `<tr><td colspan="4">${esc(a.n)}</td><td class="r">${M(a.a, 2)}</td><td class="r">${a.y}</td></tr>`).join('')
+      + `</tbody><tfoot>${r.open ? `<tr><td colspan="6">${plural(r.open, 'open job')} at the minimum: ${M(r.open * S.rules.min, 2)}</td></tr>` : ''}<tr><td colspan="6">Rest of the 40-man roster: ${M(E.RESERVES, 2)}. Benefits charge: ${M(S.rules.benefits, 2)}</td></tr><tr><td colspan="6">Total: ${M(r.total, 2)}</td></tr></tfoot></table>`;
+  }
+
+  // ---------- trade ----------
+  const tradeMove = () => ({ t: 'trade', a: T.a, b: T.b, fromA: [...T.pa], fromB: [...T.pb], keep: Object.fromEntries(Object.entries(T.keep).filter(([k, v]) => v && (T.pa.has(+k) || T.pb.has(+k)))) });
+  function tradeCheck() {
+    const after = E.league(base, { ...S, moves: [...S.moves, tradeMove()] });
+    const res = [T.a, T.b].map(t => ({ t, b: rows[t], a: E.payroll(after, t, S.year) }));
+    return { res, bad: res.filter(x => E.capProblem(x.b, x.a)) };
+  }
+  function drawTrade(listsToo = true) {
+    for (const [k, t] of [['pa', T.a], ['pb', T.b]]) for (const id of T[k]) if (!lg.byId.has(id) || E.at(lg.byId.get(id), S.year).team !== t) T[k].delete(id);
+    const any = T.pa.size + T.pb.size, { res, bad } = tradeCheck();
+    $('verdict').textContent = !any ? 'Tick players on either side to build a deal.'
+      : bad.length ? `Not allowed: it leaves ${bad.map(x => `the ${team(x.t).short} ${M(x.a.over)} over the cap`).join(' and ')} with a higher payroll.`
+        : 'This trade works. ' + res.map(x => { const d = x.a.total - x.b.total; return `${team(x.t).short} ${Math.abs(d) < 0.05 ? 'stay level' : (d > 0 ? 'add ' : 'save ') + M(Math.abs(d))}`; }).join(', ') + '.';
+    $('dotrade').disabled = !any || !!bad.length;
+    const all = res.flatMap(x => [x.b, x.a]), max = scale(all);
+    $('tradebars').innerHTML = res.map(x => ['now', 'after'].map((n, i) => { const r = i ? x.a : x.b; return `<div class="yr"><b>${team(x.t).abbr} ${n}</b>${track(r, max)}<span class="num">${Math.round(r.total)}</span>${gap(r)}</div>`; }).join('')).join('');
+    if (!listsToo) return;
+    $('sides').innerHTML = ['a', 'b'].map(s => {
+      const t = T[s], set = T['p' + s];
+      return `<div><label>${s === 'a' ? 'First team' : 'Second team'} sends<select id="trade-${s}">${base.teams.map((x, i) => `<option value="${i}"${i === t ? ' selected' : ''}${i === T[s === 'a' ? 'b' : 'a'] ? ' disabled' : ''}>${esc(x.name)}</option>`).join('')}</select></label><div class="plist" id="list-${s}">`
+        + rows[t].own.map(x => `<label class="pick"><input type="checkbox" id="pk-${x.p.id}" data-s="${s}" value="${x.p.id}"${set.has(x.p.id) ? ' checked' : ''}><span>${esc(x.p.name)} <span class="tag">${x.p.pos}, through ${x.p.end}</span></span><b>${M(x.hit)}</b></label>`
+          + (set.has(x.p.id) && x.hit > 1 ? `<label class="keep">${team(t).abbr} keep paying<select data-keep="${x.p.id}">${[0, 10, 20, 25, 30, 40, 50].map(k => `<option value="${k}"${(T.keep[x.p.id] || 0) === k ? ' selected' : ''}>${k}%</option>`).join('')}</select></label>` : '')).join('') + '</div></div>';
+    }).join('');
+  }
+  $('sides').onchange = e => {
+    const el = e.target, scroll = ['a', 'b'].map(s => $('list-' + s).scrollTop);
+    if (el.id === 'trade-a') { T.a = +el.value; T.pa.clear(); } else if (el.id === 'trade-b') { T.b = +el.value; T.pb.clear(); }
+    else if (el.dataset.keep) { T.keep[el.dataset.keep] = +el.value; return drawTrade(false); }
+    else if (el.dataset.s) { const set = T['p' + el.dataset.s]; el.checked ? set.add(+el.value) : set.delete(+el.value); }
+    const id = el.id; drawTrade(); if (el.dataset.s) ['a', 'b'].forEach((s, i) => { $('list-' + s).scrollTop = scroll[i]; }); if (id) $(id)?.focus({ preventScroll: true });
+  };
+  $('dotrade').onclick = () => { const m = tradeMove(); change(() => { S.moves.push(m); T.pa.clear(); T.pb.clear(); T.keep = {}; }, 'Trade made. Undo takes it back.'); };
+
+  // ---------- players ----------
+  const worth = p => Math.max(0, p.war) * 8;
+  function drawPlayers() {
+    const q = $('q').value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), ft = $('fteam').value, fp = $('fpos').value, so = $('fsort').value;
+    const hits = new Map(rows.flatMap(r => r.own.map(x => [x.p.id, x.hit])));
+    const val = p => E.free(p, S.year) ? E.market(p, S.rules) : hits.get(p.id) || 0;
+    const free = p => E.free(p, S.year), club = p => free(p) ? E.FA : p.team;
+    let list = lg.players.map(p => E.at(p, S.year)).filter(p => (ft === '' || club(p) === +ft) && (!fp || p.pos === fp) && (!q || p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
+    if (so === 'bargain' || so === 'albatross') list = list.filter(p => !free(p));
+    const key = { hit: val, war: p => p.war, bargain: p => worth(p) - val(p), albatross: p => val(p) - worth(p) }[so];
+    list.sort((a, b) => key(b) - key(a));
+    $('pcount').textContent = `${plural(list.length, 'player')}. Value compares cap hit with $8M per win (WAR). Free agents show an asking-price estimate.`;
+    $('plist').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th>Team</th><th class="m">Pos</th><th class="r m">Age</th><th class="r">WAR</th><th class="r">Cap hit</th><th class="r m">Through</th></tr></thead><tbody>`
+      + list.slice(0, shown).map(p => `<tr><td>${link(p)}${tags(p)}</td><td>${free(p) ? 'Free' : team(p.team).abbr}</td><td class="m">${p.pos}</td><td class="r m">${p.age}</td><td class="r">${p.war.toFixed(1)}</td><td class="r">${free(p) ? 'asks ' : ''}${M(val(p))}</td><td class="r m">${free(p) ? '' : p.end}</td></tr>`).join('') + '</tbody></table>';
+    $('more').hidden = list.length <= shown;
+  }
+  $('more').onclick = () => { shown += 100; drawPlayers(); };
+  for (const id of ['q', 'fteam', 'fpos', 'fsort']) $(id).oninput = () => { shown = 60; drawPlayers(); };
+
+  // ---------- player dialog ----------
+  const teamOpts = (sel, skip) => base.teams.map((t, i) => i === skip ? '' : `<option value="${i}"${i === sel ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+  const dlg = $('dlg');
+  const tryMove = (m, t) => { // cap verdict for one team
+    const after = E.payroll(E.league(base, { ...S, moves: [...S.moves, m] }), t, S.year);
+    return { after, over: E.capProblem(rows[t], after) };
+  };
+  function openPlayer(id) {
+    const p = E.at(lg.byId.get(id), S.year), free = E.free(p, S.year), r = S.rules;
+    const last = p.team === E.FA ? p.from ?? -1 : p.team;
+    const top = home => { const pct = home ? r.homePct : r.maxPct; return pct && S.year >= r.start ? Math.floor(E.lines(r, S.year).cap * pct / 10) / 10 : Infinity; };
+    const ask = Math.min(top(!free), free ? E.market(p, r) : Math.max(p.aav, r.min));
+    $('dbody').innerHTML = `<div class="dh"><div><h3 id="dtitle">${esc(p.name)}</h3><p class="lead">${p.pos}, age ${p.age}, ${p.war.toFixed(1)} WAR in 2026. ${free ? `Free agent${S.year > E.FIRST ? ` in ${S.year}` : ''}` : esc(team(p.team).name)}${p.est ? '. Pay is an estimate' : ''}</p></div><button type="button" data-x>Close</button></div>`
+      + (free ? '' : `<div class="cy">${[2027, 2028, 2029, 2030, 2031, 2032].filter(y => y <= p.end).map(y => `<span>${y}<b>${M(E.hit(p, y, r))}</b></span>`).join('')}</div>`)
+      + `<form id="f-sign"><b>${free ? 'Sign this player' : 'Give a new contract'}</b><div class="two">${free ? `<label>Team<select id="s-team">${teamOpts(S.team)}</select></label>` : ''}<label>Salary per year, $M<input id="s-aav" type="number" inputmode="decimal" step="0.1" min="0" value="${ask.toFixed(1)}"></label><label>Years from ${S.year}<input id="s-yrs" type="number" inputmode="numeric" min="1" max="15" value="${free ? 1 : Math.max(1, Math.min(r.homeYears || 15, p.end - S.year + 1))}"></label></div><p class="err" id="s-err" role="status"></p><button class="go">${free ? 'Sign' : 'Change contract'}</button></form>`
+      + (free ? '' : `<form id="f-move"><b>Trade this player</b><div class="two"><label>To<select id="m-team">${teamOpts(-1, p.team)}</select></label><label>${team(p.team).abbr} keep paying, %<input id="m-keep" type="number" inputmode="numeric" min="0" max="100" value="0"></label></div><p class="err" id="m-err" role="status"></p><button class="go">Trade</button></form>
+        <form id="f-cut"><b>Release</b><p class="lead">${r.dead ? `${team(p.team).abbr} still owe ${r.dead}% of the cap hit until ${p.end}.` : 'Under these rules a released player costs nothing.'}</p><button>Release</button></form>`);
+    const done = (m, msg) => { dlg.close(); change(() => S.moves.push(m), msg); };
+    dlg.querySelector('[data-x]').onclick = () => dlg.close();
+    const offer = () => ({ aav: +$('s-aav').value, yrs: Math.round(+$('s-yrs').value), to: free ? +$('s-team').value : p.team });
+    const checkSign = () => {
+      const o = offer(), home = o.to === last || !free;
+      let err = E.contractProblem(r, S.year, o.aav, o.yrs, home);
+      const m = free ? { t: 'sign', p: id, to: o.to, aav: o.aav, start: S.year, end: S.year + o.yrs - 1 } : { t: 'edit', p: id, aav: o.aav, start: S.year, end: S.year + o.yrs - 1 };
+      if (!err) { const c = tryMove(m, o.to); if (c.over) err = `The ${team(o.to).short} would be $${c.over}M over the cap.`; }
+      $('s-err').textContent = err || ''; dlg.querySelector('#f-sign .go').disabled = !!err; return err ? null : m;
+    };
+    $('f-sign').oninput = checkSign; checkSign();
+    $('f-sign').onsubmit = e => { e.preventDefault(); const m = checkSign(); if (m) done(m, free ? `${p.name} signed with the ${team(m.to).short}.` : `${p.name} has a new contract.`); };
+    if (free) return dlg.showModal();
+    const mv = () => { const to = +$('m-team').value; return { t: 'trade', a: p.team, b: to, fromA: [id], fromB: [], keep: { [id]: Math.min(100, Math.max(0, +$('m-keep').value || 0)) } }; };
+    const checkMove = () => { const m = mv(), c = tryMove(m, m.b); $('m-err').textContent = c.over ? `The ${team(m.b).short} would be $${c.over}M over the cap.` : ''; dlg.querySelector('#f-move .go').disabled = !!c.over; return c.over ? null : m; };
+    $('f-move').oninput = checkMove; checkMove();
+    $('f-move').onsubmit = e => { e.preventDefault(); const m = checkMove(); if (m) done(m, `${p.name} traded to the ${team(m.b).short}.`); };
+    $('f-cut').onsubmit = e => { e.preventDefault(); done({ t: 'cut', p: id }, `${p.name} released.`); };
+    dlg.showModal();
+  }
+  $('tadd').onclick = () => {
+    $('dbody').innerHTML = `<div class="dh"><h3 id="dtitle">Add a player to the ${esc(team(S.team).short)}</h3><button type="button" data-x>Close</button></div><p class="lead">For prospects, players from overseas, or anyone you make up.</p>
+      <form id="f-add"><label>Name<input id="a-name" maxlength="40" required></label><div class="two"><label>Position<select id="a-pos">${POS.map(x => `<option>${x}</option>`).join('')}</select></label><label>Age<input id="a-age" type="number" min="16" max="50" value="25"></label><label>Salary per year, $M<input id="a-aav" type="number" step="0.1" min="0" value="10"></label><label>Years from ${S.year}<input id="a-yrs" type="number" min="1" max="15" value="3"></label></div><p class="err" id="a-err" role="status"></p><button class="go">Add player</button></form>`;
+    dlg.querySelector('[data-x]').onclick = () => dlg.close();
+    $('f-add').onsubmit = e => {
+      e.preventDefault();
+      const aav = +$('a-aav').value, yrs = Math.round(+$('a-yrs').value), name = $('a-name').value.trim();
+      const m = { t: 'add', p: -Date.now(), name, pos: $('a-pos').value, age: +$('a-age').value || 25, war: 0, to: S.team, aav, start: S.year, end: S.year + yrs - 1 };
+      const c = tryMove(m, S.team), err = !name ? 'Enter a name.' : E.contractProblem(S.rules, S.year, aav, yrs, false) || (c.over ? `This puts the team $${c.over}M over the cap.` : '');
+      if (err) return void ($('a-err').textContent = err);
+      dlg.close(); change(() => S.moves.push(m), `${name} added.`);
+    };
+    dlg.showModal();
+  };
+  dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+
+  // ---------- saved ----------
+  let store = null; // synced storage when the host page offers it, otherwise this browser
+  const persist = async (x, gone) => {
+    const ok = write(SAVES, saves);
+    if (store) { try { gone ? await store.doc(x.id).delete() : await store.doc(x.id).set({ at: x.at, json: JSON.stringify(x.s) }); return 'Saved to your account.'; } catch { /* fall through to local */ } }
+    return ok ? 'Saved in this browser.' : "This browser won't store it. Use the scenario code below to keep it.";
+  };
+  (async () => {
+    try {
+      if (!window.claude?.use) return;
+      const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+      const me = db && user && await user.id(); if (!me) return;
+      store = db.collection('data/users/' + me);
+      const snap = await store.get(), ids = new Set();
+      for (const d of snap.docs) { ids.add(d.id); let s = null; try { s = E.clean(JSON.parse(d.data().json), base); } catch { /* skip unreadable */ } if (s) { saves = saves.filter(x => x.id !== d.id); saves.push({ id: d.id, at: +d.data().at || 0, s }); } }
+      saves.sort((a, b) => b.at - a.at); drawSaved();
+    } catch { store = null; }
+  })();
+  $('saveform').onsubmit = async e => {
+    e.preventDefault(); S.name = $('sname').value.trim() || 'My scenario';
+    const x = { id: 's' + Date.now(), at: Date.now(), s: JSON.parse(JSON.stringify(S)) };
+    saves.unshift(x); drawSaved(); $('savenote').textContent = await persist(x);
+  };
+  const moveText = m => {
+    const nm = id => esc(lg.byId.get(id)?.name || 'Unknown player'), sh = i => esc(team(i).short), k = id => m.keep?.[id] ? ` (${m.keep[id]}% paid by the old team)` : '';
+    if (m.t === 'trade') { const side = ids => ids.map(i => nm(i) + k(i)).join(', '); return [m.fromA.length && `${sh(m.a)} send ${side(m.fromA)} to the ${sh(m.b)}`, m.fromB.length && `${sh(m.b)} send ${side(m.fromB)} to the ${sh(m.a)}`].filter(Boolean).join('; ') + '.'; }
+    if (m.t === 'cut') return `${nm(m.p)} is released.`;
+    if (m.t === 'sign') return `${sh(m.to)} sign ${nm(m.p)} at ${M(m.aav)} a year, ${m.start === m.end ? m.end : m.start + ' to ' + m.end}.`;
+    if (m.t === 'edit') return `${nm(m.p)}'s contract becomes ${M(m.aav)} a year through ${m.end}.`;
+    return `${sh(m.to)} add ${esc(m.name)} at ${M(m.aav)} a year through ${m.end}.`;
+  };
+  function drawSaved() {
+    if (document.activeElement !== $('sname')) $('sname').value = S.name;
+    $('moves').innerHTML = S.moves.map(m => `<li>${moveText(m)}</li>`).join('');
+    const line = (s, x) => {
+      const rs = E.board(base, E.league(base, s), s.year), u = E.summary(rs), l = rs[0].lines;
+      return `<tr><td class="name">${x ? esc(s.name) : 'Current scenario'}<br><span class="tag" style="margin:0">${esc(s.rules.name)}, ${s.year}</span></td><td class="r">${l.none ? 'None' : M(l.cap)}</td><td class="r">${l.floor ? M(l.floor) : 'None'}</td><td class="r">${u.over}</td><td class="r">${u.under}</td><td class="r">${M(u.shed, 0)}</td><td class="r">${M(u.spend, 0)}</td><td class="r">${s.moves.length}</td><td>${x ? `<button data-open="${esc(x.id)}">Open</button> <button data-del="${esc(x.id)}">Delete</button>` : ''}</td></tr>`;
+    };
+    $('compare').innerHTML = `<div class="scroll"><table><thead><tr><th>Scenario</th><th class="r">Cap</th><th class="r">Floor</th><th class="r">Teams over</th><th class="r">Teams under</th><th class="r">To shed</th><th class="r">To add</th><th class="r">Moves</th><th></th></tr></thead><tbody>${line(S)}${saves.map(x => line(x.s, x)).join('')}</tbody></table></div>`;
+  }
+  $('compare').onclick = async e => {
+    const o = e.target.dataset.open, d = e.target.dataset.del;
+    if (o) { const x = saves.find(x => x.id === o); change(() => { S = JSON.parse(JSON.stringify(x.s)); }, `Opened ${x.s.name}.`); }
+    if (d) {
+      if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Really delete?'; return; }
+      const x = saves.find(x => x.id === d); saves = saves.filter(y => y !== x); drawSaved(); await persist(x, true); $('savenote').textContent = `${x.s.name} deleted.`;
+    }
+  };
+  const enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(s))));
+  $('copy').onclick = async () => {
+    $('code').value = enc(S);
+    try { await navigator.clipboard.writeText($('code').value); $('codenote').textContent = 'Copied.'; } catch { $('code').select(); $('codenote').textContent = 'Select the code above and copy it.'; }
+  };
+  $('load').onclick = () => {
+    let s = null;
+    try { s = E.clean(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob($('code').value.trim()), c => c.charCodeAt(0)))), base); } catch { /* bad code */ }
+    if (!s) return void ($('codenote').textContent = "That code doesn't work. Check that you pasted all of it.");
+    change(() => { S = s; }, `Opened ${s.name}.`); $('codenote').textContent = ''; location.hash = 'league';
+  };
+
+  // ---------- frame ----------
+  const view = () => { const h = location.hash.slice(1); return VIEWS.includes(h) ? h : 'league'; };
+  function draw() {
+    lg = E.league(base, S); rows = E.board(base, lg, S.year);
+    const v = view();
+    for (const x of VIEWS) { $('v-' + x).hidden = x !== v; const a = document.querySelector(`nav a[href="#${x}"]`); x === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); }
+    $('year').value = S.year; $('undo').disabled = !past.length; $('redo').disabled = !future.length; $('reset').disabled = !S.moves.length;
+    drawRules();
+    if (v === 'league') { drawLeague(); $('ideas').innerHTML = IDEAS.map(([n, d], i) => `<button data-i="${i}"><b>${esc(typeof n === 'function' ? n() : n)}</b><span>${d}</span></button>`).join(''); }
+    if (v === 'team') drawTeam();
+    if (v === 'trade') drawTrade();
+    if (v === 'players') drawPlayers();
+    if (v === 'saved') drawSaved();
+    write(KEY, S);
+  }
+  const POS = [...new Set(base.players.map(p => p.pos))].sort();
+  $('year').innerHTML = [2027, 2028, 2029, 2030, 2031].map(y => `<option>${y}</option>`).join('');
+  $('teampick').innerHTML = teamOpts(S.team);
+  $('fteam').innerHTML = `<option value="">All</option><option value="-1">Free agents</option>` + teamOpts(-1);
+  $('fpos').innerHTML = '<option value="">All</option>' + POS.map(p => `<option>${p}</option>`).join('');
+  const src = base.players.filter(p => p.team >= 0), known = src.filter(p => !p.est).length;
+  $('sources').innerHTML = `<ul>
+    <li>Rosters, ages and 2026 WAR: MLB's public stats service, ${esc(DATA.asOf)}. ${src.length} players on 40-man rosters and ${base.players.length - src.length} unsigned free agents.</li>
+    <li>Contracts: ${known ? `${known} players have contract details or salary projections from ${esc(DATA.source || 'contracts.csv')}. The other ${src.length - known} are marked as estimates` : 'every salary is an estimate'}, worked out from service time and WAR. Click any player to correct the contract.</li>
+    <li>Cap and floor: the owners' and players' offers as reported by MLB.com, ESPN, AP and CBS Sports through December 2026. Nothing has been agreed. How teams would get under the cap is not settled either, so the app doesn't guess at a phase-in.</li>
+    <li>Payroll is the 26 highest-paid players by average annual value, $2.5M for the rest of the 40-man roster, money owed to or by other teams, and a $20.2M benefits charge. Player options and opt-outs are assumed to be played out; team options are not counted. The 4% cap growth, later arbitration raises and full charge for released players are this app's assumptions.</li></ul>`;
+  $('preset').onchange = e => { if (e.target.value) change(() => { S.rules = { ...E.PRESETS[e.target.value] }; }); };
+  $('year').onchange = e => change(() => { S.year = +e.target.value; });
+  $('teampick').onchange = e => { S.team = +e.target.value; draw(); };
+  $('sort').onchange = drawLeague;
+  $('tfix').onclick = () => legalize(S.team);
+  $('undo').onclick = () => { future.push(JSON.stringify(S)); S = JSON.parse(past.pop()); draw(); };
+  $('redo').onclick = () => { past.push(JSON.stringify(S)); S = JSON.parse(future.pop()); draw(); };
+  $('reset').onclick = () => change(() => { S.moves = []; }, 'All moves cleared. Undo brings them back.');
+  document.addEventListener('click', e => {
+    const p = e.target.closest('[data-p]'), t = e.target.closest('.row[data-team]');
+    if (p) openPlayer(+p.dataset.p);
+    if (t) { S.team = +t.dataset.team; T.a = S.team; if (T.b === T.a) T.b = T.a ? 0 : 1; T.pa.clear(); location.hash = 'team'; }
+  });
+  addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => ({ S, past: past.slice(-20) }));
+  const start = d => { const s = E.clean(d?.S, base); if (s) { S = s; past = Array.isArray(d.past) ? d.past : []; } draw(); };
+  hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}

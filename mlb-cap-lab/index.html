@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MLB cap lab</title>
+<meta name="claude:search" content="An MLB salary cap simulator. Pick the owners' or players' proposal or set your own cap and floor, see which of the 30 teams are over or under on a scoreboard-style board, then trade, release and sign players, run one-tap what-ifs, and save and compare scenarios. Also known as a cap calculator, trade machine or GM simulator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band">
+  <div class="top">
+    <h1>MLB cap lab</h1>
+    <nav aria-label="Views">
+      <a href="#league">League</a><a href="#team">Team</a><a href="#trade">Trade</a><a href="#players">Players</a><a href="#saved">Saved</a>
+    </nav>
+  </div>
+  <div class="bar">
+    <label>Rules<select id="preset"></select></label>
+    <label>Season<select id="year"></select></label>
+    <div class="hist"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Clear moves</button></div>
+  </div>
+</header>
+<main>
+  <noscript><p class="band">This app needs JavaScript to run.</p></noscript>
+
+  <section id="v-league" hidden>
+    <div class="board band">
+      <h2 id="finding"></h2>
+      <p id="findsub"></p>
+      <div class="tools">
+        <label>Sort<select id="sort"><option value="total">Highest payroll</option><option value="room">Most cap room</option><option value="div">Division</option><option value="name">Name</option></select></label>
+        <p class="key"><span><i class="k over"></i>Over</span><span><i class="k ok"></i>Between the lines</span><span><i class="k under"></i>Under the floor</span></p>
+      </div>
+      <div id="rows"></div>
+    </div>
+    <div class="band">
+      <h2>Try a what-if</h2>
+      <p class="lead">Each one changes the scenario you're looking at. Undo takes it back.</p>
+      <div id="ideas"></div>
+    </div>
+    <div class="band alt">
+      <h2>Set your own rules</h2>
+      <p class="lead" id="rulenote"></p>
+      <form id="rules"></form>
+    </div>
+  </section>
+
+  <section id="v-team" hidden>
+    <div class="board band">
+      <div class="teamhead"><h2 id="tname"></h2><label>Team<select id="teampick"></select></label></div>
+      <div id="tstats"></div>
+      <div id="tyears"></div>
+    </div>
+    <div class="band">
+      <div class="split"><h2>Cap sheet</h2><div class="acts"><button id="tfix">Get under the cap</button><button id="tadd">Add a player</button></div></div>
+      <div id="tsheet"></div>
+    </div>
+  </section>
+
+  <section id="v-trade" hidden>
+    <div class="board band">
+      <h2>Trade machine</h2>
+      <p id="verdict" role="status"></p>
+      <div id="tradebars"></div>
+      <button id="dotrade" class="go">Make this trade</button>
+    </div>
+    <div class="band"><div id="sides"></div></div>
+  </section>
+
+  <section id="v-players" hidden>
+    <div class="band">
+      <h2>Players</h2>
+      <div class="filters">
+        <label>Search<input id="q" type="search" placeholder="Player name" autocomplete="off"></label>
+        <label>Team<select id="fteam"></select></label>
+        <label>Position<select id="fpos"></select></label>
+        <label>Sort<select id="fsort"><option value="hit">Highest cap hit</option><option value="war">Highest WAR</option><option value="bargain">Best value</option><option value="albatross">Worst value</option></select></label>
+      </div>
+      <p class="lead" id="pcount"></p>
+      <div id="plist"></div>
+      <button id="more">Show more</button>
+    </div>
+  </section>
+
+  <section id="v-saved" hidden>
+    <div class="band">
+      <h2>Saved scenarios</h2>
+      <form id="saveform" class="inline"><label>Name this scenario<input id="sname" maxlength="60" autocomplete="off"></label><button class="go">Save</button></form>
+      <p class="lead" id="savenote" role="status"></p>
+      <div id="compare"></div>
+    </div>
+    <div class="band alt">
+      <h2>Moves in this scenario</h2>
+      <ol id="moves"></ol>
+    </div>
+    <div class="band">
+      <h2>Share a scenario</h2>
+      <p class="lead">Copy the code and send it to anyone who has this app. They paste it here to open your version.</p>
+      <label>Scenario code<textarea id="code" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
+      <div class="acts"><button id="copy">Copy my scenario</button><button id="load">Open pasted code</button></div>
+      <p id="codenote" role="status"></p>
+    </div>
+  </section>
+
+  <footer class="band">
+    <details><summary>Where the numbers come from</summary><div id="sources"></div></details>
+  </footer>
+</main>
+
+<dialog id="dlg" aria-labelledby="dtitle"><div id="dbody"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
