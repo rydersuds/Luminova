@@ -5,7 +5,7 @@
   if (typeof module === 'object' && module.exports) module.exports = make();
   else root.CapEngine = make();
 })(typeof self !== 'undefined' ? self : this, function () {
-  const FIRST = 2027, LAST = 2032, ACTIVE = 26, RESERVES = 2.5, TAX_2027 = 244, WAR_PRICE = 8, NO_CAP = 900;
+  const FIRST = 2027, LAST = 2032, ACTIVE = 26, RESERVES = 2.5, TAX_2027 = 244, WAR_PRICE = 11 /* $M per projected win, from this winter's free-agent deals */, NO_CAP = 900;
   const FA = -1; // team index of a free agent
 
   // type: hard = nobody may go over; soft = over the line costs tax.
@@ -43,9 +43,46 @@
   }
 
   const market = (p, rules) => {
-    const ageCut = Math.max(0.45, 1 - Math.max(0, p.age - 30) * 0.06);
-    return round(Math.max(rules.min, Math.max(0, p.war) * WAR_PRICE * ageCut));
+    return round(Math.max(rules.min, (p.proj ?? Math.max(0, p.war)) * WAR_PRICE));
   };
+
+  // ---------- trade value ----------
+  // Expected wins in a season: the 2027 projection moved along an aging curve.
+  function wins(p, year) {
+    let w = p.proj ?? Math.max(0, p.war);
+    for (let y = FIRST; y < year; y++) { const age = p.age + (y - FIRST) + 1; w += age <= 25 ? w * 0.07 : age <= 27 ? w * 0.03 : age <= 30 ? -0.2 : -0.5; }
+    return Math.max(0, w);
+  }
+
+  // What a player is worth to a club, beyond the cap hit, over the rest of the club's control.
+  // o.price: $M per win; o.disc: % a year that later seasons are marked down; o.keep: % of pay the old club covers.
+  function value(p, year, rules, o = {}) {
+    const x = at(p, year), years = [];
+    if (free(p, year)) return { total: 0, years, stays: 0 };
+    const price = o.price ?? WAR_PRICE, disc = 1 + (o.disc ?? 8) / 100, share = (1 - (x.paid || 0)) * (1 - (o.keep || 0) / 100);
+    for (let y = year; y <= x.end; y++) {
+      const n = y - year, war = wins(x, y), worth = war * price * Math.pow(1 + rules.growth / 100, n), cost = hit(x, y, rules) * share;
+      years.push({ y, war, worth, cost, net: (worth - cost) / Math.pow(disc, n) });
+    }
+    const sum = l => l.reduce((s, z) => s + z.net, 0);
+    // With an opt-out the player leaves if the rest is a bargain for the club, and stays if it isn't.
+    const cut = x.out >= year ? years.filter(z => z.y <= x.out) : years, rest = years.slice(cut.length);
+    return { total: round(sum(cut) + Math.min(0, sum(rest))), years, stays: x.out >= year ? x.out : 0 };
+  }
+
+  // Both clubs' view of a deal. o.disc = { a, b } lets each club weigh the future its own way.
+  function evaluate(lg, m, year, o) {
+    const side = disc => {
+      const v = id => ({ id, v: value(lg.byId.get(id), year, lg.rules, { price: o.price, disc, keep: m.keep?.[id] }).total });
+      const extra = s => (m.extra || []).filter(e => e.s === s).map(e => ({ n: e.n, v: e.v }));
+      return { fromA: [...m.fromA.map(v), ...extra('a')], fromB: [...m.fromB.map(v), ...extra('b')] };
+    };
+    const sum = l => l.reduce((s, z) => s + z.v, 0), A = side(o.disc.a), B = side(o.disc.b);
+    const a = { gets: A.fromB, gives: A.fromA, net: round(sum(A.fromB) - sum(A.fromA)) }, b = { gets: B.fromA, gives: B.fromB, net: round(sum(B.fromA) - sum(B.fromB)) };
+    const size = Math.max(...[...A.fromA, ...A.fromB].map(z => Math.abs(z.v)), 0), slack = Math.max(5, size * 0.1);
+    const verdict = a.net >= -slack && b.net >= -slack ? (a.net > slack && b.net > slack ? 'both' : 'fair') : a.net < -slack && b.net < -slack ? 'neither' : a.net > b.net ? 'a' : 'b';
+    return { a, b, slack, verdict, gap: round((a.net - b.net) / 2) };
+  }
 
   function league(base, scenario) {
     const players = new Map(base.players.map(p => [p.id, { ...p }]));
@@ -74,6 +111,8 @@
         Object.assign(p, { ...later, team: m.to, kind: 's', aav: m.aav, signed: m.end, end: m.end, out: 0, yearly: '', moved: true, paid: 0, est: 0 });
       } else if (m.t === 'add') {
         players.set(m.p, { id: m.p, name: m.name, pos: m.pos, age: m.age, war: m.war, kind: 's', team: m.to, start: m.start || 0, prev: null, aav: m.aav, signed: m.end, end: m.end, moved: true });
+      } else if (m.t === 'proj' && p) {
+        p.proj = m.proj; if (p.prev) p.prev.proj = m.proj;
       } else if (m.t === 'edit' && p) {
         Object.assign(p, { ...later, kind: 's', aav: m.aav, signed: m.end, end: Math.max(m.end, m.t === 'edit' && p.signed < p.end ? p.end : 0), out: 0, yearly: '', moved: true, est: 0 });
       }
@@ -143,7 +182,7 @@
         const lg = now(), me = payroll(lg, t, year);
         if (!me.over) break;
         const others = board(base, lg, year).filter(r => r.team !== t && r.room > 0);
-        const cost = x => x.hit - Math.max(0, x.p.war) * WAR_PRICE;
+        const cost = x => x.hit - (x.p.proj ?? Math.max(0, x.p.war)) * WAR_PRICE;
         const cands = me.own.filter(x => x.hit > lg.rules.min + 0.5).sort((a, b) => {
           const fa = a.hit >= me.over, fb = b.hit >= me.over; // prefer one contract that solves it
           return fa !== fb ? (fa ? -1 : 1) : cost(b) - cost(a);
@@ -202,8 +241,9 @@
       if (m.t === 'trade' && team(m.a) && team(m.b) && Array.isArray(m.fromA) && Array.isArray(m.fromB)) {
         const keep = {};
         for (const k in m.keep || {}) if (id(+k)) keep[k] = num(m.keep[k], 0, 0, 100);
-        return { t: 'trade', a: m.a, b: m.b, fromA: m.fromA.filter(id), fromB: m.fromB.filter(id), keep, ...g };
+        return { t: 'trade', a: m.a, b: m.b, fromA: m.fromA.filter(id), fromB: m.fromB.filter(id), keep, ...(Array.isArray(m.extra) ? { extra: m.extra.slice(0, 12).filter(e => e && (e.s === 'a' || e.s === 'b')).map(e => ({ s: e.s, n: String(e.n || 'Prospect').slice(0, 40), v: num(e.v, 0, 0, 300) })) } : {}), ...g };
       }
+      if (m.t === 'proj' && id(m.p)) return { t: 'proj', p: m.p, proj: num(m.proj, 0, 0, 15), ...g };
       if (m.t === 'cut' && id(m.p)) return { t: 'cut', p: m.p, ...g };
       if (m.t === 'sign' && id(m.p) && team(m.to)) return { t: 'sign', p: m.p, to: m.to, ...pay(m), ...g };
       if (m.t === 'edit' && id(m.p)) return { t: 'edit', p: m.p, ...pay(m), ...g };
@@ -213,5 +253,5 @@
     return { name: String(raw.name || 'My scenario').slice(0, 60), rules, moves, year: Math.round(num(raw.year, FIRST, FIRST, LAST)), team: team(raw.team) ? raw.team : 0 };
   }
 
-  return { at, free, FIRST, LAST, ACTIVE, RESERVES, FA, PRESETS, lines, hit, market, league, payroll, board, summary, contractProblem, capProblem, fixOver, fixUnder, clean, round };
+  return { at, free, wins, value, evaluate, WAR_PRICE, FIRST, LAST, ACTIVE, RESERVES, FA, PRESETS, lines, hit, market, league, payroll, board, summary, contractProblem, capProblem, fixOver, fixUnder, clean, round };
 });

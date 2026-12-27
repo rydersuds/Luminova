@@ -6,7 +6,7 @@ Open `index.html` in a browser. There is nothing to install.
 
 - **League:** every payroll against the cap and floor, one-tap what-ifs, and sliders for your own rules
 - **Team:** cap sheet and payroll through 2031
-- **Trade:** two-team trades, with retained salary, checked against the cap
+- **Trade:** two-team trades with retained salary, checked against the cap, plus a trade value analyzer: who wins, by how much, and what would even it up
 - **Players:** search everyone; sign, release, trade or re-sign
 - **Saved:** compare saved scenarios and share one as a code
 

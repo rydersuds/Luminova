@@ -19,8 +19,20 @@ const DIV = { 'American League East': 'AL East', 'American League Central': 'AL 
       last.set(s.player.id, s.team?.id); war.set(s.player.id, (war.get(s.player.id) || 0) + (s.stat.war || 0)); played.set(s.player.id, s.player.fullName);
     }
   }
+  // 2027 projection: 2026, 2025 and 2024 WAR weighted 5/4/3, pulled toward a bench player's 0.2.
+  // Seasons before a player's debut don't count.
+  const before = {};
+  for (const y of [SEASON - 1, SEASON - 2]) {
+    before[y] = new Map();
+    for (const g of ['hitting', 'pitching']) for (const s of (await get(`/stats?stats=sabermetrics&group=${g}&season=${y}&sportId=1&playerPool=ALL&limit=3000`)).stats[0].splits) before[y].set(s.player.id, (before[y].get(s.player.id) || 0) + (s.stat.war || 0));
+  }
+  const project = p => {
+    const debut = p.mlbDebutDate ? +p.mlbDebutDate.slice(0, 4) : 9999; let sum = 0.2 * 2, w = 2;
+    for (const [y, k] of [[SEASON, 5], [SEASON - 1, 4], [SEASON - 2, 3]]) if (y >= debut) { sum += k * ((y === SEASON ? war : before[y]).get(p.id) || 0); w += k; }
+    return Math.max(0, r1(sum / w));
+  };
   const service = debut => { if (!debut) return 0; const [y, m] = debut.split('-').map(Number); return Math.max(0, NEXT - y - (m > 5 ? 0.5 : 0)); };
-  const make = (p, team, pos) => ({ id: p.id, name: p.fullName, team, pos, age: p.currentAge || 25, war: r1(war.get(p.id) || 0), svc: service(p.mlbDebutDate) });
+  const make = (p, team, pos) => ({ id: p.id, name: p.fullName, team, pos, age: p.currentAge || 25, war: r1(war.get(p.id) || 0), svc: service(p.mlbDebutDate), proj: project(p) });
 
   const players = [];
   await Promise.all(teams.map(async (t, i) => {
@@ -46,6 +58,7 @@ const DIV = { 'American League East': 'AL East', 'American League Central': 'AL 
     if (p.kind === 'a' && !p.aav) p.est = 1;
     if (p.kind === 's' && !p.aav) { p.est = 1; p.aav = r1(Math.max(1.5, Math.max(0, p.war) * 6)); p.signed = NEXT; }
     if (!p.end) p.end = p.kind === 's' ? NEXT : NEXT + Math.max(1, Math.ceil(6 - p.svc)) - 1;
+    if (!p.svc && !p.war && p.kind === 's' && p.aav >= 3) p.proj = r1(p.aav / 11); // no MLB record yet: what the contract implies
     if (!p.arb) p.arb = NEXT + (p.kind === 'a' ? -Math.min(2, Math.floor(p.svc - 3)) : Math.max(1, Math.ceil(3 - p.svc)));
   }
 
@@ -58,7 +71,7 @@ const DIV = { 'American League East': 'AL East', 'American League Central': 'AL 
     }
   }
   players.sort((a, b) => a.team - b.team || b.aav - a.aav || b.war - a.war);
-  const cols = ['id', 'name', 'team', 'pos', 'age', 'war', 'kind', 'aav', 'signed', 'end', 'arb', 'out', 'yearly', 'est', 'from'];
+  const cols = ['id', 'name', 'team', 'pos', 'age', 'war', 'kind', 'aav', 'signed', 'end', 'arb', 'out', 'yearly', 'est', 'from', 'proj'];
   const out = { asOf: new Date().toISOString().slice(0, 10), source: 'FanGraphs RosterResource', teams, cols, rows: players.map(p => cols.map(c => p[c] ?? 0)) };
   fs.writeFileSync(path.join(dir, 'data.js'), 'const CAP_DATA=' + JSON.stringify(out).replace(/\],\[/g, '],\n[').replace(/</g, '\\u003c') + ';\nif(typeof module==="object")module.exports=CAP_DATA;\n');
   console.log(`${players.length} players, ${players.filter(p => p.team >= 0 && !p.est).length} with sourced pay, ${notes.length} notes`);

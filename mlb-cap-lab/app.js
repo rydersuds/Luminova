@@ -16,7 +16,9 @@
   let S = E.clean(read(KEY), base) || fresh();
   let saves = (read(SAVES) || []).map(s => ({ id: String(s.id), at: +s.at || 0, s: E.clean(s.s, base) })).filter(x => x.s);
   let past = [], future = [], lg, rows, shown = 60;
-  let T = { a: S.team, b: S.team === 0 ? 1 : 0, pa: new Set(), pb: new Set(), keep: {} };
+  let T = { a: S.team, b: S.team === 0 ? 1 : 0, pa: new Set(), pb: new Set(), keep: {}, extra: [] };
+  const VK = 'capLab.value.v1', V = { price: E.WAR_PRICE, a: 8, b: 8 };
+  { const v = read(VK); if (v && v.price >= 4 && v.price <= 15) V.price = +v.price; }
 
   const change = (fn, msg) => { // everything undoable goes through here
     past.push(JSON.stringify(S)); if (past.length > 100) past.shift(); future = [];
@@ -137,7 +139,7 @@
   }
 
   // ---------- trade ----------
-  const tradeMove = () => ({ t: 'trade', a: T.a, b: T.b, fromA: [...T.pa], fromB: [...T.pb], keep: Object.fromEntries(Object.entries(T.keep).filter(([k, v]) => v && (T.pa.has(+k) || T.pb.has(+k)))) });
+  const tradeMove = () => ({ t: 'trade', a: T.a, b: T.b, fromA: [...T.pa], fromB: [...T.pb], keep: Object.fromEntries(Object.entries(T.keep).filter(([k, v]) => v && (T.pa.has(+k) || T.pb.has(+k)))), extra: T.extra });
   function tradeCheck() {
     const after = E.league(base, { ...S, moves: [...S.moves, tradeMove()] });
     const res = [T.a, T.b].map(t => ({ t, b: rows[t], a: E.payroll(after, t, S.year) }));
@@ -145,44 +147,105 @@
   }
   function drawTrade(listsToo = true) {
     for (const [k, t] of [['pa', T.a], ['pb', T.b]]) for (const id of T[k]) if (!lg.byId.has(id) || E.at(lg.byId.get(id), S.year).team !== t) T[k].delete(id);
-    const any = T.pa.size + T.pb.size, { res, bad } = tradeCheck();
+    const any = T.pa.size + T.pb.size + T.extra.length, { res, bad } = tradeCheck();
     $('verdict').textContent = !any ? 'Tick players on either side to build a deal.'
       : bad.length ? `Not allowed: it leaves ${bad.map(x => `the ${team(x.t).short} ${M(x.a.over)} over the cap`).join(' and ')} with a higher payroll.`
         : 'This trade works. ' + res.map(x => { const d = x.a.total - x.b.total; return `${team(x.t).short} ${Math.abs(d) < 0.05 ? 'stay level' : (d > 0 ? 'add ' : 'save ') + M(Math.abs(d))}`; }).join(', ') + '.';
     $('dotrade').disabled = !any || !!bad.length;
     const all = res.flatMap(x => [x.b, x.a]), max = scale(all);
     $('tradebars').innerHTML = res.map(x => ['now', 'after'].map((n, i) => { const r = i ? x.a : x.b; return `<div class="yr"><b>${team(x.t).abbr} ${n}</b>${track(r, max)}<span class="num">${Math.round(r.total)}</span>${gap(r)}</div>`; }).join('')).join('');
+    drawValue(any);
     if (!listsToo) return;
     $('sides').innerHTML = ['a', 'b'].map(s => {
       const t = T[s], set = T['p' + s];
       return `<div><label>${s === 'a' ? 'First team' : 'Second team'} sends<select id="trade-${s}">${base.teams.map((x, i) => `<option value="${i}"${i === t ? ' selected' : ''}${i === T[s === 'a' ? 'b' : 'a'] ? ' disabled' : ''}>${esc(x.name)}</option>`).join('')}</select></label><div class="plist" id="list-${s}">`
-        + rows[t].own.map(x => `<label class="pick"><input type="checkbox" id="pk-${x.p.id}" data-s="${s}" value="${x.p.id}"${set.has(x.p.id) ? ' checked' : ''}><span>${esc(x.p.name)} <span class="tag">${x.p.pos}, through ${x.p.end}</span></span><b>${M(x.hit)}</b></label>`
-          + (set.has(x.p.id) && x.hit > 1 ? `<label class="keep">${team(t).abbr} keep paying<select data-keep="${x.p.id}">${[0, 10, 20, 25, 30, 40, 50].map(k => `<option value="${k}"${(T.keep[x.p.id] || 0) === k ? ' selected' : ''}>${k}%</option>`).join('')}</select></label>` : '')).join('') + '</div></div>';
+        + rows[t].own.map(x => `<label class="pick"><input type="checkbox" id="pk-${x.p.id}" data-s="${s}" value="${x.p.id}"${set.has(x.p.id) ? ' checked' : ''}><span>${esc(x.p.name)} <span class="tag">${x.p.pos}, through ${x.p.end}</span></span><span class="pv"><b>${M(x.hit)}</b><span class="tag">value ${sv(tv(x.p))}</span></span></label>`
+          + (set.has(x.p.id) && x.hit > 1 ? `<label class="keep">${team(t).abbr} keep paying<select data-keep="${x.p.id}">${[0, 10, 20, 25, 30, 40, 50].map(k => `<option value="${k}"${(T.keep[x.p.id] || 0) === k ? ' selected' : ''}>${k}%</option>`).join('')}</select></label>` : '')).join('') + `</div><form class="xadd" data-s="${s}"><b>Add a prospect, pick or cash</b><div class="two"><label>What<select id="x-kind-${s}">${EXTRAS.map(([n, v]) => `<option value="${v}">${n}</option>`).join('')}</select></label><label>Value, $M<input id="x-val-${s}" type="number" min="0" max="300" step="0.5" value="${EXTRAS[0][1]}"></label></div><button>Add to ${team(t).abbr} side</button></form></div>`;
     }).join('');
   }
+  // ---------- trade value ----------
+  const EXTRAS = [['Top-10 prospect', 60], ['Top-50 prospect', 35], ['Top-100 prospect', 20], ['Team top-10 prospect', 7], ['Lottery ticket', 2], ['Cash', 5]]; // rough, editable starting points
+  const TIMES = [[15, 'Contending: wins now matter most'], [8, 'In between'], [3, 'Rebuilding: later years matter too']];
+  const tv = (p, disc = 8) => E.value(p, S.year, S.rules, { price: V.price, disc }).total;
+  const sv = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toFixed(Math.abs(n) < 10 ? 1 : 0) + 'M';
+  const nameOf = z => z.id != null ? lg.byId.get(z.id).name : z.n;
+  const evalTrade = () => E.evaluate(lg, tradeMove(), S.year, { price: V.price, disc: { a: V.a, b: V.b } });
+  function drawValue(any) {
+    const A = team(T.a), B = team(T.b), ev = evalTrade(), who = { a: A, b: B };
+    $('vo-price').textContent = M(V.price); $('v-price').value = V.price;
+    for (const k of ['a', 'b']) { $('vl-' + k).textContent = who[k].name + ' are'; $('v-' + k).innerHTML = TIMES.map(([d, n]) => `<option value="${d}"${V[k] === d ? ' selected' : ''}>${n}</option>`).join(''); }
+    $('vhead').textContent = !any ? 'Who wins the trade?' : ev.verdict === 'fair' ? 'A fair trade' : ev.verdict === 'both' ? 'Both teams come out ahead' : ev.verdict === 'neither' ? 'Both teams come out behind' : `The ${who[ev.verdict].short} win this trade`;
+    $('vsub').textContent = !any ? 'Pick players below to compare what each team gives up and gets back.'
+      : `By trade value, the ${A.short} ${ev.a.net < 0 ? 'lose' : 'gain'} ${sv(Math.abs(ev.a.net))} and the ${B.short} ${ev.b.net < 0 ? 'lose' : 'gain'} ${sv(Math.abs(ev.b.net))}. Anything within ${sv(ev.slack)} counts as even.`;
+    const top = Math.max(1, ...['a', 'b'].flatMap(k => [...ev[k].gets, ...ev[k].gives].map(z => Math.abs(z.v))));
+    const items = (l, k) => l.length ? l.map(z => `<div class="vi"><span class="vn">${z.id != null ? `<button class="link" data-p="${z.id}">${esc(nameOf(z))}</button>` : `${esc(z.n)} <button class="link" data-rx="${T.extra.findIndex(e => e.n === z.n && e.v === z.v && e.s === k)}">remove</button>`}</span><span class="vb"><i class="${z.v < 0 ? 'neg' : 'pos'}" style="width:${Math.abs(z.v) / top * 50}%;${z.v < 0 ? 'right' : 'left'}:50%"></i></span><b>${sv(z.v)}</b></div>`).join('') : '<p class="lead">Nothing yet</p>';
+    const season = k => { // change in wins and cap hit next season
+      const t = k === 'a' ? T.a : T.b, w = l => l.reduce((s, z) => s + (z.id != null ? E.wins(E.at(lg.byId.get(z.id), S.year), S.year) : 0), 0), d = w(ev[k].gets) - w(ev[k].gives);
+      const c = tradeCheck().res.find(x => x.t === t), pay = c.a.total - c.b.total;
+      return `${S.year}: ${Math.abs(d) < 0.05 ? 'no change in wins' : `${d > 0 ? '+' : '-'}${Math.abs(d).toFixed(1)} wins`}, payroll ${pay < 0 ? 'down' : 'up'} ${M(Math.abs(pay))}`;
+    };
+    $('vsides').innerHTML = !any ? '' : ['a', 'b'].map(k => `<div><h3>${esc(who[k].name)}: ${ev[k].net < 0 ? '-' : '+'}${sv(Math.abs(ev[k].net))}</h3><p class="lead">${season(k)}</p><h4>Get</h4>${items(ev[k].gets, k === 'a' ? 'b' : 'a')}<h4>Give up</h4>${items(ev[k].gives, k)}</div>`).join('');
+    // Even it up: the side that is ahead adds a player worth about half the difference between the two nets.
+    let out = '';
+    if (any && (ev.verdict === 'a' || ev.verdict === 'b')) {
+      const k = ev.verdict, t = T[k], need = Math.abs(ev.gap), used = T['p' + k];
+      const list = rows[t].own.filter(x => !used.has(x.p.id)).map(x => ({ p: x.p, v: tv(x.p) })).filter(x => x.v > 1 && Math.abs(x.v - need) <= Math.max(5, need * 0.3)).sort((x, y) => Math.abs(x.v - need) - Math.abs(y.v - need)).slice(0, 4);
+      out = `<h3>To even it up, the ${esc(who[k].short)} could add</h3><div class="acts">${list.map(x => `<button data-even="${x.p.id}">${esc(x.p.name)}, ${sv(x.v)}</button>`).join('')}<button data-evenx="${need}">Prospects worth ${sv(need)}</button></div>`;
+    }
+    $('veven').innerHTML = out;
+  }
+  $('veven').onclick = e => {
+    const d = e.target.dataset, k = evalTrade().verdict;
+    if (d.even) T['p' + k].add(+d.even); else if (d.evenx) T.extra.push({ s: k, n: 'Prospects', v: Math.round(d.evenx * 10) / 10 }); else return;
+    drawTrade();
+  };
+  $('vsides').onclick = e => { if (e.target.dataset.rx) { T.extra.splice(+e.target.dataset.rx, 1); drawTrade(); } };
+  $('v-price').oninput = e => { V.price = +e.target.value; write(VK, { price: V.price }); drawTrade(); };
+  $('v-a').onchange = e => { V.a = +e.target.value; drawTrade(false); };
+  $('v-b').onchange = e => { V.b = +e.target.value; drawTrade(false); };
+  $('sides').onsubmit = e => {
+    e.preventDefault(); const k = e.target.dataset.s, sel = $('x-kind-' + k), v = +$('x-val-' + k).value;
+    if (v > 0) { T.extra.push({ s: k, n: sel.selectedOptions[0].textContent, v: Math.min(300, v) }); drawTrade(); }
+  };
+  $('tclear').onclick = () => { T.pa.clear(); T.pb.clear(); T.keep = {}; T.extra = []; drawTrade(); };
+  $('rand').onclick = () => { // a random deal that is fair, legal and worth arguing about
+    const all = rows.flatMap(r => r.own.map(x => ({ id: x.p.id, t: r.team, v: tv(x.p) }))).filter(x => x.v >= 12), any = l => l[Math.floor(Math.random() * l.length)];
+    const old = { ...T };
+    for (let i = 0; i < 400; i++) {
+      const x = any(all), y = any(all); if (!x || x.t === y.t) continue;
+      const lead = Math.abs(x.v - y.v), z = lead > 6 && any(all.filter(q => q.t === (x.v < y.v ? x.t : y.t) && q.id !== x.id && q.id !== y.id && Math.abs(q.v - lead) < 5));
+      if (lead > 6 && !z) continue;
+      T = { a: x.t, b: y.t, pa: new Set([x.id]), pb: new Set([y.id]), keep: {}, extra: [] };
+      if (z) (z.t === T.a ? T.pa : T.pb).add(z.id);
+      if (evalTrade().verdict === 'fair' && !tradeCheck().bad.length) return drawTrade();
+    }
+    T = old; drawTrade(); toast('No fair trade turned up. Try again.');
+  };
+
   $('sides').onchange = e => {
     const el = e.target, scroll = ['a', 'b'].map(s => $('list-' + s).scrollTop);
-    if (el.id === 'trade-a') { T.a = +el.value; T.pa.clear(); } else if (el.id === 'trade-b') { T.b = +el.value; T.pb.clear(); }
+    if (el.id.startsWith('x-')) { if (el.id.startsWith('x-kind')) $(el.id.replace('kind', 'val')).value = el.value; return; }
+    if (el.id === 'trade-a') { T.a = +el.value; T.pa.clear(); T.extra = T.extra.filter(x => x.s !== 'a'); } else if (el.id === 'trade-b') { T.b = +el.value; T.pb.clear(); T.extra = T.extra.filter(x => x.s !== 'b'); }
     else if (el.dataset.keep) { T.keep[el.dataset.keep] = +el.value; return drawTrade(false); }
     else if (el.dataset.s) { const set = T['p' + el.dataset.s]; el.checked ? set.add(+el.value) : set.delete(+el.value); }
     const id = el.id; drawTrade(); if (el.dataset.s) ['a', 'b'].forEach((s, i) => { $('list-' + s).scrollTop = scroll[i]; }); if (id) $(id)?.focus({ preventScroll: true });
   };
-  $('dotrade').onclick = () => { const m = tradeMove(); change(() => { S.moves.push(m); T.pa.clear(); T.pb.clear(); T.keep = {}; }, 'Trade made. Undo takes it back.'); };
+  $('dotrade').onclick = () => { const m = tradeMove(); change(() => { S.moves.push(m); T.pa.clear(); T.pb.clear(); T.keep = {}; T.extra = []; }, 'Trade made. Undo takes it back.'); };
 
   // ---------- players ----------
-  const worth = p => Math.max(0, p.war) * 8;
   function drawPlayers() {
     const q = $('q').value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), ft = $('fteam').value, fp = $('fpos').value, so = $('fsort').value;
     const hits = new Map(rows.flatMap(r => r.own.map(x => [x.p.id, x.hit])));
     const val = p => E.free(p, S.year) ? E.market(p, S.rules) : hits.get(p.id) || 0;
     const free = p => E.free(p, S.year), club = p => free(p) ? E.FA : p.team;
     let list = lg.players.map(p => E.at(p, S.year)).filter(p => (ft === '' || club(p) === +ft) && (!fp || p.pos === fp) && (!q || p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q)));
-    if (so === 'bargain' || so === 'albatross') list = list.filter(p => !free(p));
-    const key = { hit: val, war: p => p.war, bargain: p => worth(p) - val(p), albatross: p => val(p) - worth(p) }[so];
+    if (so === 'tv' || so === 'low') list = list.filter(p => !free(p));
+    const key = { hit: val, war: p => p.war, low: p => -tvs.get(p.id), tv: p => tvs.get(p.id) }[so];
+    const tvs = new Map(list.map(p => [p.id, tv(p)]));
     list.sort((a, b) => key(b) - key(a));
-    $('pcount').textContent = `${plural(list.length, 'player')}. Value compares cap hit with $8M per win (WAR). Free agents show an asking-price estimate.`;
-    $('plist').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th>Team</th><th class="m">Pos</th><th class="r m">Age</th><th class="r">WAR</th><th class="r">Cap hit</th><th class="r m">Through</th></tr></thead><tbody>`
-      + list.slice(0, shown).map(p => `<tr><td>${link(p)}${tags(p)}</td><td>${free(p) ? 'Free' : team(p.team).abbr}</td><td class="m">${p.pos}</td><td class="r m">${p.age}</td><td class="r">${p.war.toFixed(1)}</td><td class="r">${free(p) ? 'asks ' : ''}${M(val(p))}</td><td class="r m">${free(p) ? '' : p.end}</td></tr>`).join('') + '</tbody></table>';
+    $('pcount').textContent = `${plural(list.length, 'player')}. Trade value is expected wins minus the cap hit over every season left on the contract. Free agents show an asking-price estimate.`;
+    $('plist').innerHTML = `<table class="sheet"><thead><tr><th>Player</th><th>Team</th><th class="m">Pos</th><th class="r m">Age</th><th class="r m">WAR</th><th class="r">Cap hit</th><th class="r">Trade value</th><th class="r m">Through</th></tr></thead><tbody>`
+      + list.slice(0, shown).map(p => `<tr><td>${link(p)}${tags(p)}</td><td>${free(p) ? 'Free' : team(p.team).abbr}</td><td class="m">${p.pos}</td><td class="r m">${p.age}</td><td class="r m">${p.war.toFixed(1)}</td><td class="r">${free(p) ? 'asks ' : ''}${M(val(p))}</td><td class="r">${free(p) ? '' : sv(tvs.get(p.id))}</td><td class="r m">${free(p) ? '' : p.end}</td></tr>`).join('') + '</tbody></table>';
     $('more').hidden = list.length <= shown;
   }
   $('more').onclick = () => { shown += 100; drawPlayers(); };
@@ -201,9 +264,10 @@
     const top = home => { const pct = home ? r.homePct : r.maxPct; return pct && S.year >= r.start ? Math.floor(E.lines(r, S.year).cap * pct / 10) / 10 : Infinity; };
     const ask = Math.min(top(!free), free ? E.market(p, r) : Math.max(p.aav, r.min));
     $('dbody').innerHTML = `<div class="dh"><div><h3 id="dtitle">${esc(p.name)}</h3><p class="lead">${p.pos}, age ${p.age}, ${p.war.toFixed(1)} WAR in 2026. ${free ? `Free agent${S.year > E.FIRST ? ` in ${S.year}` : ''}` : esc(team(p.team).name)}${p.est ? '. Pay is an estimate' : ''}</p></div><button type="button" data-x>Close</button></div>`
-      + (free ? '' : `<div class="cy">${[2027, 2028, 2029, 2030, 2031, 2032].filter(y => y <= p.end).map(y => `<span>${y}<b>${M(E.hit(p, y, r))}</b></span>`).join('')}</div>`)
+      + (free ? '' : `<div class="cy">${[2027, 2028, 2029, 2030, 2031, 2032].filter(y => y <= p.end).map(y => `<span>${y}<b>${M(E.hit(p, y, r))}</b>${E.wins(p, y).toFixed(1)} wins</span>`).join('')}</div><p><b>Trade value ${sv(tv(p))}.</b> ${p.out >= S.year ? `Can leave after ${p.out}, so the team can't count on a bargain past then.` : `Expected wins at ${M(V.price)} each, minus the cap hit, through ${p.end}.`}</p>`)
       + `<form id="f-sign"><b>${free ? 'Sign this player' : 'Give a new contract'}</b><div class="two">${free ? `<label>Team<select id="s-team">${teamOpts(S.team)}</select></label>` : ''}<label>Salary per year, $M<input id="s-aav" type="number" inputmode="decimal" step="0.1" min="0" value="${ask.toFixed(1)}"></label><label>Years from ${S.year}<input id="s-yrs" type="number" inputmode="numeric" min="1" max="15" value="${free ? 1 : Math.max(1, Math.min(r.homeYears || 15, p.end - S.year + 1))}"></label></div><p class="err" id="s-err" role="status"></p><button class="go">${free ? 'Sign' : 'Change contract'}</button></form>`
       + (free ? '' : `<form id="f-move"><b>Trade this player</b><div class="two"><label>To<select id="m-team">${teamOpts(-1, p.team)}</select></label><label>${team(p.team).abbr} keep paying, %<input id="m-keep" type="number" inputmode="numeric" min="0" max="100" value="0"></label></div><p class="err" id="m-err" role="status"></p><button class="go">Trade</button></form>
+        <form id="f-proj"><b>What if they play better or worse?</b><div class="two"><label>Expected 2027 WAR<input id="p-war" type="number" inputmode="decimal" min="0" max="15" step="0.1" value="${(p.proj ?? p.war).toFixed(1)}"></label></div><button>Use this projection</button></form>
         <form id="f-cut"><b>Release</b><p class="lead">${r.dead ? `${team(p.team).abbr} still owe ${r.dead}% of the cap hit until ${p.end}.` : 'Under these rules a released player costs nothing.'}</p><button>Release</button></form>`);
     const done = (m, msg) => { dlg.close(); change(() => S.moves.push(m), msg); };
     dlg.querySelector('[data-x]').onclick = () => dlg.close();
@@ -222,6 +286,7 @@
     const checkMove = () => { const m = mv(), c = tryMove(m, m.b); $('m-err').textContent = c.over ? `The ${team(m.b).short} would be $${c.over}M over the cap.` : ''; dlg.querySelector('#f-move .go').disabled = !!c.over; return c.over ? null : m; };
     $('f-move').oninput = checkMove; checkMove();
     $('f-move').onsubmit = e => { e.preventDefault(); const m = checkMove(); if (m) done(m, `${p.name} traded to the ${team(m.b).short}.`); };
+    $('f-proj').onsubmit = e => { e.preventDefault(); done({ t: 'proj', p: id, proj: Math.min(15, Math.max(0, +$('p-war').value || 0)) }, `${p.name}'s projection changed.`); };
     $('f-cut').onsubmit = e => { e.preventDefault(); done({ t: 'cut', p: id }, `${p.name} released.`); };
     dlg.showModal();
   }
@@ -266,7 +331,8 @@
   };
   const moveText = m => {
     const nm = id => esc(lg.byId.get(id)?.name || 'Unknown player'), sh = i => esc(team(i).short), k = id => m.keep?.[id] ? ` (${m.keep[id]}% paid by the old team)` : '';
-    if (m.t === 'trade') { const side = ids => ids.map(i => nm(i) + k(i)).join(', '); return [m.fromA.length && `${sh(m.a)} send ${side(m.fromA)} to the ${sh(m.b)}`, m.fromB.length && `${sh(m.b)} send ${side(m.fromB)} to the ${sh(m.a)}`].filter(Boolean).join('; ') + '.'; }
+    if (m.t === 'trade') { const side = (ids, s) => [...ids.map(i => nm(i) + k(i)), ...(m.extra || []).filter(e => e.s === s).map(e => `${esc(e.n)} (${sv(e.v)})`)].join(', '), A = side(m.fromA, 'a'), B = side(m.fromB, 'b'); return [A && `${sh(m.a)} send ${A} to the ${sh(m.b)}`, B && `${sh(m.b)} send ${B} to the ${sh(m.a)}`].filter(Boolean).join('; ') + '.'; }
+    if (m.t === 'proj') return `${nm(m.p)} is projected for ${m.proj.toFixed(1)} WAR in 2027.`;
     if (m.t === 'cut') return `${nm(m.p)} is released.`;
     if (m.t === 'sign') return `${sh(m.to)} sign ${nm(m.p)} at ${M(m.aav)} a year, ${m.start === m.end ? m.end : m.start + ' to ' + m.end}.`;
     if (m.t === 'edit') return `${nm(m.p)}'s contract becomes ${M(m.aav)} a year through ${m.end}.`;
@@ -325,6 +391,7 @@
   $('sources').innerHTML = `<ul>
     <li>Rosters, ages and 2026 WAR: MLB's public stats service, ${esc(DATA.asOf)}. ${src.length} players on 40-man rosters and ${base.players.length - src.length} unsigned free agents.</li>
     <li>Contracts: ${known ? `${known} players have contract details or salary projections from ${esc(DATA.source || 'contracts.csv')}. The other ${src.length - known} are marked as estimates` : 'every salary is an estimate'}, worked out from service time and WAR. Click any player to correct the contract.</li>
+    <li>Trade value: this app's own model. It projects 2024 to 2026 WAR with an aging curve, prices wins at $11M (about what this winter's free agents cost) and subtracts the cap hit. Prospect, pick and cash values are rough starting points you can edit.</li>
     <li>Cap and floor: the owners' and players' offers as reported by MLB.com, ESPN, AP and CBS Sports through December 2026. Nothing has been agreed. How teams would get under the cap is not settled either, so the app doesn't guess at a phase-in.</li>
     <li>Payroll is the 26 highest-paid players by average annual value, $2.5M for the rest of the 40-man roster, money owed to or by other teams, and a $20.2M benefits charge. Player options and opt-outs are assumed to be played out; team options are not counted. The 4% cap growth, later arbitration raises and full charge for released players are this app's assumptions.</li></ul>`;
   $('preset').onchange = e => { if (e.target.value) change(() => { S.rules = { ...E.PRESETS[e.target.value] }; }); };

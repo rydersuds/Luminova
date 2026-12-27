@@ -106,6 +106,16 @@ dialog form{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;di
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--act);color:var(--acttext);padding:12px 18px;border-radius:4px;max-width:calc(100vw - 32px);width:max-content;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
 #toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#vsides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 32px;margin-top:16px}
+h4{margin:14px 0 2px;font-size:15px;font-weight:600}
+.vi{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 58px;gap:10px;align-items:center;min-height:38px;border-bottom:1px solid var(--line)}
+.vi b{text-align:right;font-variant-numeric:tabular-nums}
+.vb{position:relative;height:16px;border-left:0}.vb::before{content:"";position:absolute;left:50%;top:-6px;bottom:-6px;border-left:1px solid var(--dim)}
+.vb i{position:absolute;top:0;height:16px}.vb .pos{background:var(--low);border-radius:0 3px 3px 0}.vb .neg{background:var(--bad);border-radius:3px 0 0 3px}
+#veven h3{margin:20px 0 10px}#veven .acts{gap:8px}
+#vopts{margin-top:18px}.vset{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px 28px;margin-top:8px}.vset label span{display:flex;justify-content:space-between}
+.pv{display:grid;text-align:right}.pv .tag{margin:0}
+.xadd{display:grid;gap:8px;margin-top:16px}
 @media(max-width:640px){
   header.band{position:static}
   nav a{padding:10px 8px}
@@ -115,6 +125,6 @@ dialog form{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;di
   .row b{padding-left:7px}.row .abbr{display:inline}.row .full{display:none}
   .gap .w{display:none}.axis{font-size:13px}
   .yr{grid-template-columns:38px minmax(0,1fr) 46px 78px;gap:7px;padding-left:7px}#tradebars .yr{grid-template-columns:70px minmax(0,1fr) 46px 78px}
-  #sides{grid-template-columns:minmax(0,1fr)}
+  #sides,#vsides{grid-template-columns:minmax(0,1fr)}
   table.sheet .m{display:none}table{font-size:14px}th,td{padding-right:6px}td .tag{display:block;margin-left:0;white-space:normal}td .link{overflow-wrap:break-word}.key{gap:2px 6px}
 }

@@ -72,3 +72,22 @@ test('a deal that starts later leaves earlier seasons alone', () => {
   assert.ok(pay(s2, at('MIA'), 2028).own.some(x => x.p.id === f.id));
 });
 test('player options are kept through their last season', () => assert.equal(named('Kyle Tucker').end, 2029));
+
+test('trade value: surplus over control, less for retained pay, negative for bad deals', () => {
+  const r = E.PRESETS.owners, p = { id: 1, team: 0, kind: 's', aav: 10, signed: 2028, end: 2028, age: 28, war: 3, proj: 3, arb: 0, out: 0, yearly: '' };
+  const v = E.value(p, 2027, r, { price: 8, disc: 0 });
+  assert.equal(v.total, E.round((24 - 10) + (2.8 * 8 * 1.04 - 10)));
+  assert.ok(E.value(p, 2027, r, { price: 8, disc: 0, keep: 50 }).total === E.round(v.total + 10));
+  assert.ok(E.value({ ...p, proj: 0 }, 2027, r, { price: 8, disc: 0 }).total === -20);
+});
+test('an opt-out never adds value for the team', () => {
+  const r = E.PRESETS.owners, p = { id: 1, team: 0, kind: 's', aav: 5, signed: 2031, end: 2031, age: 26, war: 4, proj: 4, arb: 0, out: 0, yearly: '' };
+  assert.ok(E.value({ ...p, out: 2028 }, 2027, r).total < E.value(p, 2027, r).total);
+  const bad = { ...p, aav: 60 }; assert.equal(E.value({ ...bad, out: 2028 }, 2027, r).total, E.value(bad, 2027, r).total);
+});
+test('evaluate: with equal outlooks one side gains what the other loses', () => {
+  const lg = E.league(base, scen()), a = named('Juan Soto'), b = base.players.find(p => p.team === at('PIT') && p.proj > 3);
+  const m = { t: 'trade', a: a.team, b: b.team, fromA: [a.id], fromB: [b.id], keep: { [a.id]: 30 }, extra: [{ s: 'a', n: 'x', v: 10 }] };
+  const e = E.evaluate(lg, m, 2027, { price: 8, disc: { a: 8, b: 8 } });
+  assert.ok(Math.abs(e.a.net + e.b.net) < 0.02); assert.ok(Math.abs(e.gap - e.a.net) < 0.02);
+});
