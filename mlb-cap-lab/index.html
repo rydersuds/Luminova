@@ -55,6 +55,7 @@
     </div>
     <div class="band">
       <div class="split"><h2>Cap sheet</h2><div class="acts"><button id="tfix">Get under the cap</button><button id="tadd">Add a player</button></div></div>
+      <div id="tbal"></div>
       <div id="tsheet"></div>
     </div>
   </section>
@@ -92,7 +93,7 @@
         <label>Search<input id="q" type="search" placeholder="Player name" autocomplete="off"></label>
         <label>Team<select id="fteam"></select></label>
         <label>Position<select id="fpos"></select></label>
-        <label>Sort<select id="fsort"><option value="hit">Highest paid</option><option value="play">Best play</option><option value="tv">Biggest bargain</option><option value="low">Most overpaid</option></select></label>
+        <label>Sort<select id="fsort"><option value="hit">Highest paid</option><option value="play">Best play</option><option value="ylow">Most overpaid, this season</option><option value="low">Most overpaid, whole contract</option><option value="ytv">Biggest bargain, this season</option><option value="tv">Biggest bargain, whole contract</option></select></label>
       </div>
       <p class="lead" id="pcount"></p>
       <div id="plist"></div>
