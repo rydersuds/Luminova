@@ -2,6 +2,9 @@
 module.exports = {
   timezone: 'America/Edmonton',
 
+  // Where booking emails go unless the admin's Emails tab (or NOTIFY_EMAIL) says otherwise.
+  bookingEmailsTo: 'FelixEtin@gmail.com',
+
   // Shown in the confirmation email clients get after booking.
   studio: { name: 'Massage Fenix', address: '70 Elgin Meadows Way SE, Calgary, AB', phone: '403-714-9481' },
 

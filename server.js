@@ -44,18 +44,32 @@ const PORT = Number(process.env.PORT) || 3000;
 // can never delete it. Older versions kept it in the site's "data" folder; it's copied over
 // automatically the first time (see moveOldDatabase).
 const OLD_DATA_DIR = path.join(__dirname, 'data');
+// True if `p` is the site folder or inside it (where an update could replace it).
+const insideSite = (p) => { const rel = path.relative(__dirname, path.resolve(p)); return !rel.startsWith('..') && !path.isAbsolute(rel); };
+// A folder we can really write to: create it and write a small file, not just check permissions.
+function writableDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const probe = path.join(dir, `.write-test-${process.pid}`);
+  fs.writeFileSync(probe, 'ok');
+  fs.rmSync(probe, { force: true });
+}
 function chooseDataDir() {
-  if (process.env.DATA_DIR) return { dir: process.env.DATA_DIR, where: 'set by DATA_DIR' };
-  try {
-    const dir = path.join(os.homedir(), 'massagefenix-data');
-    const rel = path.relative(__dirname, dir);
-    if (!rel.startsWith('..') && !path.isAbsolute(rel)) throw new Error('the home folder is the site folder');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.accessSync(dir, fs.constants.W_OK);
-    return { dir, where: 'outside the site folder, safe from updates' };
-  } catch (err) {
-    return { dir: OLD_DATA_DIR, where: `INSIDE the site folder (${err.message}): an update that replaces the folder would delete it. Set DATA_DIR to a folder outside it` };
+  if (process.env.DATA_DIR) return { dir: path.resolve(process.env.DATA_DIR), where: 'set by DATA_DIR', safe: !insideSite(process.env.DATA_DIR) };
+  // The home folder first; if the host doesn't allow that, the folder that holds the site.
+  const tried = [];
+  for (const base of [os.homedir(), path.dirname(__dirname)]) {
+    const dir = path.join(base, 'massagefenix-data');
+    if (tried.some((t) => t.dir === dir)) continue;
+    try {
+      if (insideSite(dir)) throw new Error('it is inside the site folder');
+      writableDir(dir);
+      return { dir, where: 'outside the site folder, safe from updates', safe: true };
+    } catch (err) {
+      tried.push({ dir, why: err.message });
+    }
   }
+  const why = tried.map((t) => `${t.dir}: ${t.why}`).join('; ');
+  return { dir: OLD_DATA_DIR, where: `INSIDE the site folder (${why}): an update that replaces the folder would delete it. Set DATA_DIR to a folder outside it`, safe: false };
 }
 const DATA_PLACE = chooseDataDir();
 const DATA_DIR = DATA_PLACE.dir;
@@ -63,13 +77,17 @@ const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
 // Email for new bookings: an SMTP account to send from, and who to tell. Set in the admin's
 // Emails tab (saved in the database), or with SMTP_* and NOTIFY_EMAIL environment variables.
+// With BREVO_API_KEY (and BREVO_SENDER) set on the host, emails go through Brevo. Settings on the
+// host (cPanel's Setup Node.js App) live outside the site's files, so nothing can wipe them.
+const BREVO_KEY = (process.env.BREVO_API_KEY || '').trim();
 const ENV_EMAIL = {
-  host: (process.env.SMTP_HOST || '').trim(),
-  port: Number(process.env.SMTP_PORT) || 465,
-  user: (process.env.SMTP_USER || '').trim(),
-  pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''), // app passwords are often copied with spaces
+  ...(BREVO_KEY ? { service: 'brevo' } : {}),
+  host: BREVO_KEY ? 'api.brevo.com' : (process.env.SMTP_HOST || '').trim(),
+  port: BREVO_KEY ? 443 : Number(process.env.SMTP_PORT) || 465,
+  user: (process.env.BREVO_SENDER || process.env.SMTP_USER || '').trim(),
+  pass: BREVO_KEY || (process.env.SMTP_PASS || '').replace(/\s+/g, ''), // app passwords are often copied with spaces
   from: (process.env.SMTP_FROM || '').trim(),
-  to: (process.env.NOTIFY_EMAIL || '').split(',').map((s) => s.trim()).filter(Boolean),
+  to: (process.env.NOTIFY_EMAIL || config.bookingEmailsTo || '').split(',').map((s) => s.trim()).filter(Boolean),
   // The site's public address, for the admin link in emails. Set, never taken from a booking request.
   siteUrl: (process.env.SITE_URL || '').trim().replace(/\/+$/, ''),
   // Clients get a confirmation email too, unless CLIENT_EMAILS=0.
@@ -522,6 +540,61 @@ function fmtTime12(hhmm) {
 }
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 const SMTP_PORTS = [465, 587, 25, 2525];
+// Spare copies of the saved email settings, outside the database, so that if the database is ever
+// lost or replaced the settings come back by themselves on the next start (see restoreEmailSettings).
+// They hold the same things as the database (including the email password / API key), readable by
+// the hosting account only.
+// EMAIL_COPY_DIRS (comma-separated folders) replaces the extra places; the tests use it.
+const EMAIL_COPY_DIRS = process.env.EMAIL_COPY_DIRS !== undefined
+  ? process.env.EMAIL_COPY_DIRS.split(',').map((s) => s.trim()).filter(Boolean)
+  : [os.homedir(), path.dirname(__dirname)];
+const EMAIL_COPIES = [...new Set([
+  path.join(DATA_DIR, 'email-settings.json'),
+  ...EMAIL_COPY_DIRS.map((d) => path.join(d, '.massagefenix-email.json')),
+])].filter((f) => !insideSite(f) || f.startsWith(DATA_DIR + path.sep));
+const validSavedEmail = (v) => Boolean(v && typeof v === 'object' && v.host && v.pass && Array.isArray(v.to) && v.to.length);
+function writeEmailCopies(value) {
+  const wrote = [];
+  for (const file of EMAIL_COPIES) {
+    try {
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      wrote.push(file);
+    } catch { /* that place isn't writable: the others still have it */ }
+  }
+  return wrote;
+}
+function readEmailCopies() {
+  const found = [];
+  for (const file of EMAIL_COPIES) {
+    try {
+      const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (validSavedEmail(v)) found.push({ file, value: v });
+    } catch { /* missing or unreadable */ }
+  }
+  return found.sort((a, b) => String(b.value.savedAt || '').localeCompare(String(a.value.savedAt || '')));
+}
+function saveEmailSettings(value) {
+  const v = { ...value, savedAt: new Date().toISOString() };
+  q.setSetting.run('email', JSON.stringify(v));
+  writeEmailCopies(v);
+}
+let emailRestoredFrom = '';
+// On start: if the database has no email settings but a spare copy does, put them back.
+// If the database has them, refresh the spare copies (so existing setups get copies too).
+function restoreEmailSettings() {
+  const row = q.getSetting.get('email');
+  let saved = null;
+  if (row) { try { saved = JSON.parse(row.value); } catch { saved = null; } }
+  if (validSavedEmail(saved)) { writeEmailCopies(saved); return; }
+  const [best] = readEmailCopies();
+  if (!best) return;
+  q.setSetting.run('email', JSON.stringify(best.value));
+  emailRestoredFrom = best.file;
+  writeEmailCopies(best.value);
+  console.warn(`Booking email settings were missing from the database; restored them from ${best.file}`);
+}
 // The email settings in use: the admin's saved ones if any, otherwise the environment's.
 function emailSettings() {
   const row = q.getSetting.get('email');
@@ -565,6 +638,10 @@ function validateEmailSettings(b, current) {
 const publicEmailSettings = (e) => ({
   on: e.on, source: e.source, service: e.service || 'smtp', to: e.to || [], host: e.host || '', port: e.port || 465, user: e.user || '', hasPassword: Boolean(e.pass),
   confirmClients: e.confirmClients !== false,
+  savedAt: e.savedAt || null,
+  restoredFrom: emailRestoredFrom ? path.basename(emailRestoredFrom) : '',
+  defaultTo: config.bookingEmailsTo || '',
+  storage: { dir: DATA_DIR, safe: DATA_PLACE.safe, copies: readEmailCopies().length },
 });
 // Settings saved before client confirmations existed have no choice stored: they're on.
 const confirmsClients = (e) => e.on && e.confirmClients !== false;
@@ -611,8 +688,8 @@ async function sendEmail(e, message) {
       throw err2;
     }
     if (e.source === 'admin') {
-      const { source, on, from, ...saved } = e;
-      q.setSetting.run('email', JSON.stringify({ ...saved, port: other }));
+      const { source, on, from, savedAt, ...saved } = e;
+      saveEmailSettings({ ...saved, port: other });
     }
   }
 }
@@ -851,7 +928,7 @@ async function handle(req, res) {
       if (errors.length) return send(res, 400, { error: errors.join(' '), errors });
       // The admin is signed in, so the address they're using is the site's own address.
       value.siteUrl = ENV_EMAIL.siteUrl || `${isHttps(req) ? 'https' : 'http'}://${String(req.headers.host || '').replace(/[^\w.:-]/g, '')}`;
-      q.setSetting.run('email', JSON.stringify(value));
+      saveEmailSettings(value);
       return send(res, 200, publicEmailSettings(emailSettings()));
     }
     // Booking emails can be changed (Save new settings) but never turned off from the admin.
@@ -971,13 +1048,16 @@ function backupDatabase() {
 }
 
 // Runs however the site is started (npm start, or a host's own Node runner).
+restoreEmailSettings();
 backupDatabase();
+// Logged at load, not only from `npm start`: hosts like cPanel load this file their own way.
+console.log(`Bookings and settings are stored in ${DATA_DIR} (${DATA_PLACE.where})`);
+if (!DATA_PLACE.safe) console.error('WARNING: the data folder is inside the site folder. Set DATA_DIR to a folder outside it so updates can’t delete bookings or settings.');
 setInterval(backupDatabase, 6 * 3600 * 1000).unref();
 
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`Massage Fenix running on http://localhost:${PORT}`);
-    console.log(`Bookings and settings are stored in ${DATA_DIR} (${DATA_PLACE.where})`);
     if (movedFrom) console.log(`Copied the existing bookings and settings over from ${movedFrom} (the old copy is left in place)`);
     // Where the staff password comes from (never the password itself): the host's settings win over .env.
     console.log(!ADMIN_PASSWORD ? 'Staff login is off: ADMIN_PASSWORD is not set'

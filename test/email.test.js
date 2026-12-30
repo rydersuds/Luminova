@@ -61,7 +61,7 @@ before(async () => {
   await new Promise((r) => brevo.listen(0, '127.0.0.1', r));
   process.env.BREVO_API_URL = `http://127.0.0.1:${brevo.address().port}/v3/smtp/email`;
   Object.assign(process.env, {
-    DATA_DIR: dataDir, ADMIN_PASSWORD: 'secret', NOTIFY_WEBHOOK_URL: '',
+    DATA_DIR: dataDir, EMAIL_COPY_DIRS: '', ADMIN_PASSWORD: 'secret', NOTIFY_WEBHOOK_URL: '',
     SMTP_HOST: '127.0.0.1', SMTP_PORT: String(fake.address().port),
     SMTP_USER: 'bookings@example.com', SMTP_PASS: 'abcd efgh ijkl mnop',
     NOTIFY_EMAIL: 'felix@example.com, front-desk@example.com', SITE_URL: 'https://massagecalgary.ca/',
@@ -167,7 +167,11 @@ test('staff can set up booking emails in the admin', async () => {
   const ok = await put({ to: 'owner@example.com', user: 'site@example.com', pass: 'abcd efgh', host: 'localhost', port: 587 });
   assert.equal(ok.status, 200);
   const shown = await ok.json();
-  assert.deepEqual(shown, { on: true, source: 'admin', service: 'smtp', to: ['owner@example.com'], host: 'localhost', port: 587, user: 'site@example.com', hasPassword: true, confirmClients: true });
+  const { savedAt, storage, ...rest } = shown;
+  assert.deepEqual(rest, { on: true, source: 'admin', service: 'smtp', to: ['owner@example.com'], host: 'localhost', port: 587, user: 'site@example.com', hasPassword: true, confirmClients: true, restoredFrom: '', defaultTo: 'FelixEtin@gmail.com' });
+  assert.ok(Date.now() - Date.parse(savedAt) < 60000, 'the save time is shown');
+  assert.deepEqual(storage, { dir: dataDir, safe: true, copies: 1 }, 'a spare copy is kept next to the database');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'email-settings.json'), 'utf8')).user, 'site@example.com');
   assert.ok(!JSON.stringify(await (await fetch(base + '/api/admin/email', { headers: auth })).json()).includes('abcdefgh'), 'the password is never sent back');
 
   // Leaving the password blank keeps the saved one (same account).

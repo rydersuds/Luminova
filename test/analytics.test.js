@@ -10,7 +10,7 @@ let server, base;
 const clearEnv = () => { delete process.env.GOOGLE_TAG_ID; delete process.env.GA_MEASUREMENT_ID; };
 
 before(async () => {
-  Object.assign(process.env, { DATA_DIR: dataDir, ADMIN_PASSWORD: 'secret', NOTIFY_WEBHOOK_URL: '' });
+  Object.assign(process.env, { DATA_DIR: dataDir, EMAIL_COPY_DIRS: '', ADMIN_PASSWORD: 'secret', NOTIFY_WEBHOOK_URL: '' });
   clearEnv();
   ({ server } = require('../server'));
   await new Promise((r) => server.listen(0, r));

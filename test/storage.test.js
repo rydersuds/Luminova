@@ -121,3 +121,70 @@ test('the staff password can be kept in settings.env in the data folder, safe fr
   });
   fs.rmSync(path.join(safe, 'settings.env'));
 });
+
+test('booking email settings come back by themselves even if the whole data folder is lost', async () => {
+  copySite();
+  const safe = path.join(home, 'massagefenix-data');
+  fs.rmSync(safe, { recursive: true, force: true });
+  fs.rmSync(path.join(home, '.massagefenix-email.json'), { force: true });
+  const key = 'xkeysib-' + 'b'.repeat(40);
+  await run({}, async (base) => {
+    const saved = await fetch(base + '/api/admin/email', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', ...auth },
+      body: JSON.stringify({ to: 'FelixEtin@gmail.com', service: 'brevo', user: 'bookings@example.com', pass: key }),
+    });
+    const e = await saved.json();
+    assert.ok(saved.ok, JSON.stringify(e));
+    assert.ok(e.savedAt, 'the save time is shown');
+    assert.equal(e.storage.copies, 2, 'a spare copy in the data folder and one in the home folder');
+    assert.equal(e.storage.safe, true);
+  });
+  const spare = path.join(home, '.massagefenix-email.json');
+  assert.equal(JSON.parse(fs.readFileSync(spare, 'utf8')).pass, key);
+  assert.equal(fs.statSync(spare).mode & 0o077, 0, 'only the hosting account can read the spare copy');
+
+  // Something deletes the data folder (database, backups, everything) and the site restarts.
+  fs.rmSync(safe, { recursive: true, force: true });
+  await run({}, async (base, log) => {
+    const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
+    assert.equal(e.on, true);
+    assert.deepEqual(e.to, ['FelixEtin@gmail.com']);
+    assert.equal(e.user, 'bookings@example.com');
+    assert.equal(e.hasPassword, true, 'the API key came back too');
+    assert.equal(e.restoredFrom, '.massagefenix-email.json');
+    assert.match(log(), /restored them from .*\.massagefenix-email\.json/);
+  });
+  // ...and the database has them again, so the next start is normal.
+  await run({}, async (base, log) => {
+    const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
+    assert.equal(e.on, true);
+    assert.equal(e.restoredFrom, '');
+    assert.doesNotMatch(log(), /restored them/);
+  });
+});
+
+test('if the home folder can’t be used, data goes next to the site folder, never inside it', async () => {
+  copySite();
+  const blocked = path.join(tmp, 'blocked-home');
+  fs.mkdirSync(blocked, { recursive: true });
+  fs.writeFileSync(path.join(blocked, 'massagefenix-data'), 'not a folder'); // so it can't be created there
+  await run({ HOME: blocked }, async (base, log) => {
+    const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
+    assert.equal(e.storage.dir, path.join(home, 'massagefenix-data'));
+    assert.equal(e.storage.safe, true);
+    assert.match(log(), /outside the site folder, safe from updates/);
+  });
+});
+
+test('booking emails can be set up in the host’s settings, where no update can reach them', async () => {
+  copySite();
+  fs.rmSync(path.join(home, 'massagefenix-data'), { recursive: true, force: true });
+  fs.rmSync(path.join(home, '.massagefenix-email.json'), { force: true });
+  await run({ BREVO_API_KEY: 'xkeysib-' + 'c'.repeat(40), BREVO_SENDER: 'bookings@example.com' }, async (base) => {
+    const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
+    assert.equal(e.on, true);
+    assert.equal(e.source, 'env');
+    assert.equal(e.service, 'brevo');
+    assert.deepEqual(e.to, ['FelixEtin@gmail.com'], 'goes to Felix unless NOTIFY_EMAIL says otherwise');
+  });
+});
