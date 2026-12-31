@@ -243,6 +243,37 @@ test('admin blocks remove availability and can be deleted', async () => {
   assert.ok(s.includes('15:00'));
 });
 
+test('a vacation blocks every day in a date range, and can be removed', async () => {
+  const plus = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const daySlots = async (d) => (await (await get(`/api/availability?service=therapeutic&duration=60&date=${d}`)).json()).slots;
+  const first = plus(date, 1), last = plus(date, 9); // 9 days: the day after `date` through 9 days later
+  const days = Array.from({ length: 9 }, (_, i) => plus(first, i));
+  const openBefore = [];
+  for (const d of days) if ((await daySlots(d)).length) openBefore.push(d);
+  assert.ok(openBefore.length >= 5, 'most of those days are normally open');
+  // A booking inside the vacation is kept, and staff are told about it.
+  const inside = openBefore.at(-1);
+  const r0 = await post('/api/bookings', { service: 'therapeutic', duration: 60, date: inside, time: (await daySlots(inside))[0], name: 'Kept Client', phone: '403 555 0101', email: 'kept@example.com' });
+  assert.equal(r0.status, 201, await r0.clone().text());
+  const res = await post('/api/admin/blocks', { date: first, endDate: last, reason: 'Vacation' }, auth);
+  assert.equal(res.status, 201);
+  const made = await res.json();
+  assert.equal(made.bookingsInside, 1);
+  for (const d of days) assert.deepEqual(await daySlots(d), [], `${d} is blocked`);
+  assert.ok((await slots()).length > 0, 'the day before is still open');
+  const listed = (await (await get('/api/admin/blocks', auth)).json()).blocks.find((x) => x.id === made.id);
+  assert.deepEqual([listed.date, listed.endDate, listed.start_min, listed.end_min, listed.reason], [first, last, 0, 1440, 'Vacation']);
+  const { bookings } = await (await get(`/api/admin/bookings?from=${inside}&to=${inside}`, auth)).json();
+  assert.ok(bookings.some((x) => x.name === 'Kept Client' && x.status === 'confirmed'), 'the booking inside is not cancelled');
+  // Bad ranges are refused.
+  assert.equal((await post('/api/admin/blocks', { date: last, endDate: first }, auth)).status, 400);
+  assert.equal((await post('/api/admin/blocks', { date: first, endDate: plus(first, 400) }, auth)).status, 400);
+  assert.equal((await post('/api/admin/blocks', { date: first, endDate: 'soon' }, auth)).status, 400);
+  // Removing it opens the days again.
+  assert.equal((await fetch(`${base}/api/admin/blocks/${made.id}`, { method: 'DELETE', headers: auth })).status, 200);
+  assert.ok((await daySlots(openBefore[0])).length > 0, 'days open again');
+});
+
 test('static files are served and traversal is blocked', async () => {
   assert.equal((await get('/')).status, 200);
   assert.equal((await get('/booking.js')).status, 200);

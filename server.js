@@ -139,19 +139,22 @@ const bookingCols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c
 if (!bookingCols.includes('price')) db.exec('ALTER TABLE bookings ADD COLUMN price REAL');
 if (!bookingCols.includes('total')) db.exec('ALTER TABLE bookings ADD COLUMN total REAL');
 if (!bookingCols.includes('first_visit')) db.exec('ALTER TABLE bookings ADD COLUMN first_visit INTEGER NOT NULL DEFAULT 0');
+// Time off can cover a range of days (a vacation): end_date is the last day, or NULL for one day.
+if (!db.prepare('PRAGMA table_info(blocks)').all().some((c) => c.name === 'end_date')) db.exec('ALTER TABLE blocks ADD COLUMN end_date TEXT');
 
 const q = {
   getSetting: db.prepare('SELECT value FROM settings WHERE key = ?'),
   setSetting: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
   deleteSetting: db.prepare('DELETE FROM settings WHERE key = ?'),
   bookingsOn: db.prepare(`SELECT start_min, end_min FROM bookings WHERE date = ? AND status = 'confirmed'`),
-  blocksOn: db.prepare(`SELECT start_min, end_min FROM blocks WHERE date = ?`),
+  blocksOn: db.prepare(`SELECT start_min, end_min FROM blocks WHERE date <= ?1 AND COALESCE(end_date, date) >= ?1`),
+  bookingsBetween: db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE status = 'confirmed' AND date BETWEEN ? AND ?`),
   insertBooking: db.prepare(`INSERT INTO bookings (ref, service_id, service_name, duration, date, start_min, end_min, name, phone, email, notes, price, total, first_visit)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   listBookings: db.prepare(`SELECT * FROM bookings WHERE date BETWEEN ? AND ? ORDER BY date, start_min`),
   cancelBooking: db.prepare(`UPDATE bookings SET status = 'cancelled' WHERE id = ? AND status = 'confirmed'`),
-  listBlocks: db.prepare(`SELECT * FROM blocks WHERE date >= ? ORDER BY date, start_min`),
-  insertBlock: db.prepare(`INSERT INTO blocks (date, start_min, end_min, reason) VALUES (?, ?, ?, ?)`),
+  listBlocks: db.prepare(`SELECT * FROM blocks WHERE COALESCE(end_date, date) >= ? ORDER BY date, start_min`),
+  insertBlock: db.prepare(`INSERT INTO blocks (date, start_min, end_min, reason, end_date) VALUES (?, ?, ?, ?, ?)`),
   deleteBlock: db.prepare(`DELETE FROM blocks WHERE id = ?`),
 };
 
@@ -911,22 +914,31 @@ async function handle(req, res) {
     }
 
     if (p === '/api/admin/blocks' && req.method === 'GET') {
-      const rows = q.listBlocks.all(nowLocal().date).map((r) => ({ ...r, start: fmtMin(r.start_min), end: fmtMin(r.end_min) }));
+      const rows = q.listBlocks.all(nowLocal().date).map((r) => ({ ...r, endDate: r.end_date || r.date, start: fmtMin(r.start_min), end: fmtMin(r.end_min) }));
       return send(res, 200, { blocks: rows }, { 'Cache-Control': 'no-store' });
     }
 
     if (p === '/api/admin/blocks' && req.method === 'POST') {
       const b = await readJson(req);
-      const allDay = b.allDay === true;
       if (!isValidDate(b.date)) return send(res, 400, { error: 'Choose a date.' });
+      // A vacation: every day from date to endDate (inclusive) is blocked, all day.
+      const endDate = b.endDate === undefined || b.endDate === null || b.endDate === '' || b.endDate === b.date ? null : b.endDate;
+      if (endDate !== null) {
+        if (!isValidDate(endDate)) return send(res, 400, { error: 'Choose the last day of the time off.' });
+        if (endDate < b.date) return send(res, 400, { error: 'The last day must be on or after the first day.' });
+        if (endDate > addDays(b.date, 365)) return send(res, 400, { error: 'Time off can be at most a year at a time.' });
+      }
+      const allDay = b.allDay === true || endDate !== null;
       if (!allDay && (!TIME_RE.test(b.start || '') || !TIME_RE.test(b.end || '') || toMin(b.end) <= toMin(b.start))) {
         return send(res, 400, { error: 'Choose a start time before the end time.' });
       }
       const start = allDay ? 0 : toMin(b.start);
       const end = allDay ? 24 * 60 : toMin(b.end);
       const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, 200) : '';
-      const r = q.insertBlock.run(b.date, start, end, reason);
-      return send(res, 201, { id: Number(r.lastInsertRowid) });
+      const r = q.insertBlock.run(b.date, start, end, reason, endDate);
+      // Existing bookings are kept; tell staff about any in a vacation so they can contact the clients.
+      const bookingsInside = endDate !== null ? q.bookingsBetween.get(b.date, endDate).n : undefined;
+      return send(res, 201, { id: Number(r.lastInsertRowid), ...(endDate !== null ? { bookingsInside } : {}) });
     }
 
     if ((m = p.match(/^\/api\/admin\/blocks\/(\d+)$/)) && req.method === 'DELETE') {

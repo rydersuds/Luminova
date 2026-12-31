@@ -14,8 +14,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2641">
-  <link rel="stylesheet" href="/styles.css?v=2641">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2642">
+  <link rel="stylesheet" href="/styles.css?v=2642">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -261,12 +261,20 @@
 
     <section class="card tab-pane p-off">
       <h2>Time off</h2>
-      <p class="sub">Times you block here won't be offered to clients. Use it for holidays, breaks or appointments booked by phone.</p>
+      <p class="sub">Times you block here won't be offered to clients. Use it for vacations, holidays, breaks or appointments booked by phone.</p>
       <div class="quick">
         <button type="button" data-day-off="0">Take today off</button>
         <button type="button" data-day-off="1">Take tomorrow off</button>
       </div>
       <p class="msg" id="quick-msg" role="status"></p>
+      <h3 class="minor">Vacation (a range of days)</h3>
+      <form class="toolbar" id="vacation-form">
+        <label>First day off<input type="date" name="from" required></label>
+        <label>Last day off<input type="date" name="to" required></label>
+        <label style="flex:1;min-width:180px">Reason<input name="reason" maxlength="200" placeholder="e.g. Vacation" value="Vacation"></label>
+        <button type="button" id="vacation-add">Block these days</button>
+      </form>
+      <p class="msg" id="vacation-msg" role="status"></p>
       <h3 class="minor">Or block a specific time</h3>
       <form class="toolbar" id="block-form">
         <label>Date<input type="date" name="date" required></label>
@@ -311,6 +319,8 @@
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const fmtTime = (hhmm) => { const h = +hhmm.slice(0, 2); return ((h % 12) || 12) + ':' + hhmm.slice(3) + (h < 12 ? ' am' : ' pm'); };
     const fmtDay = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-CA', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    const fmtShort = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-CA', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    const daysBetween = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
     const money = (n) => '$' + (n % 1 ? n.toFixed(2) : n);
     const localToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton' }).format(new Date());
     const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -409,7 +419,7 @@
       const { blocks } = await api('/api/admin/blocks');
       $('#blocks').innerHTML = blocks.length
         ? '<thead><tr><th>Date</th><th>Time</th><th>Reason</th><th></th></tr></thead><tbody>' + blocks.map((b) => `
-          <tr><td>${fmtDay(b.date)}</td><td>${b.start_min === 0 && b.end_min === 1440 ? 'All day' : fmtTime(b.start) + ' – ' + fmtTime(b.end)}</td>
+          <tr><td>${b.endDate && b.endDate !== b.date ? `${fmtShort(b.date)} – ${fmtShort(b.endDate)}<small>${daysBetween(b.date, b.endDate) + 1} days</small>` : fmtDay(b.date)}</td><td>${b.start_min === 0 && b.end_min === 1440 ? 'All day' : fmtTime(b.start) + ' – ' + fmtTime(b.end)}</td>
           <td>${esc(b.reason) || '—'}</td><td><button class="danger" data-unblock="${b.id}">Remove</button></td></tr>`).join('') + '</tbody>'
         : '<tbody><tr><td class="empty">No upcoming blocks.</td></tr></tbody>';
     }
@@ -440,6 +450,26 @@
         loadBlocks();
       } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
     });
+    $('#vacation-form').addEventListener('submit', (e) => e.preventDefault());
+    $('#vacation-add').addEventListener('click', async () => {
+      const f = $('#vacation-form'), msg = $('#vacation-msg');
+      if (!f.from.value || !f.to.value) { msg.className = 'msg err'; msg.textContent = 'Choose the first and last day off.'; return; }
+      try {
+        const r = await api('/api/admin/blocks', { method: 'POST', body: JSON.stringify({ date: f.from.value, endDate: f.to.value, reason: f.reason.value }) });
+        const n = daysBetween(f.from.value, f.to.value) + 1;
+        const range = n > 1 ? `${fmtShort(f.from.value)} to ${fmtShort(f.to.value)} (${n} days)` : fmtDay(f.from.value);
+        msg.className = r.bookingsInside ? 'msg err' : 'msg ok';
+        msg.textContent = `Blocked ${range}. Clients can’t book these days.` + (r.bookingsInside
+          ? ` Heads up: ${r.bookingsInside} existing booking${r.bookingsInside === 1 ? ' is' : 's are'} in these days and ${r.bookingsInside === 1 ? 'was' : 'were'} not cancelled. Check the Appointments tab and contact ${r.bookingsInside === 1 ? 'that client' : 'those clients'}.` : '');
+        loadBlocks();
+      } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+    });
+    // Keep the last day on or after the first day.
+    $('#vacation-form').from.addEventListener('change', (e) => {
+      const to = $('#vacation-form').to;
+      to.min = e.target.value;
+      if (!to.value || to.value < e.target.value) to.value = e.target.value;
+    });
     $('#block-form').allDay.addEventListener('change', (e) => {
       $('#block-form').start.disabled = $('#block-form').end.disabled = e.target.checked;
     });
@@ -448,6 +478,7 @@
     $('#load').addEventListener('click', loadBookings);
     $('#today').addEventListener('click', () => setRange(7));
     $('#block-form').date.value = localToday();
+    $('#vacation-form').from.min = $('#vacation-form').to.min = localToday();
     setRange(30);
 
     // Booking emails: say where they go, and let staff send a test.

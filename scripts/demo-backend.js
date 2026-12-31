@@ -90,7 +90,7 @@
     if (!h) return [];
     var busy = [];
     demo.data.bookings.forEach(function (b) { if (b.date === date && b.status === 'confirmed') busy.push([b.start_min - a.bufferMinutes, b.end_min + a.bufferMinutes]); });
-    demo.data.blocks.forEach(function (b) { if (b.date === date) busy.push([b.start_min, b.end_min]); });
+    demo.data.blocks.forEach(function (b) { if (b.date <= date && (b.endDate || b.date) >= date) busy.push([b.start_min, b.end_min]); });
     var earliest = date === now.date ? now.min + a.minNoticeMinutes : -1, out = [];
     for (var t = toMin(h[0]); t + duration <= toMin(h[1]); t += a.slotStepMinutes) {
       if (t < earliest) continue;
@@ -145,17 +145,20 @@
     }
     if (p === '/api/admin/blocks' && method === 'GET') {
       var today = nowLocal().date;
-      return json(200, { blocks: d.blocks.filter(function (b) { return b.date >= today; })
+      return json(200, { blocks: d.blocks.filter(function (b) { return (b.endDate || b.date) >= today; })
         .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : x.start_min - y.start_min; })
         .map(function (b) { return Object.assign({}, b, { start: fmtMin(b.start_min), end: fmtMin(b.end_min) }); }) });
     }
     if (p === '/api/admin/blocks' && method === 'POST') {
       if (!validDate(body.date)) return json(400, { error: 'Choose a date.' });
-      var all = body.allDay === true;
+      var endDate = body.endDate && body.endDate !== body.date ? body.endDate : null;
+      if (endDate && (!validDate(endDate) || endDate < body.date)) return json(400, { error: 'The last day must be on or after the first day.' });
+      var all = body.allDay === true || Boolean(endDate);
       if (!all && (!/^\d\d:\d\d$/.test(body.start || '') || !/^\d\d:\d\d$/.test(body.end || '') || toMin(body.end) <= toMin(body.start))) return json(400, { error: 'Choose a start time before the end time.' });
-      d.blocks.push({ id: d.nextId++, date: body.date, start_min: all ? 0 : toMin(body.start), end_min: all ? 1440 : toMin(body.end), reason: String(body.reason || '').slice(0, 200) });
+      d.blocks.push({ id: d.nextId++, date: body.date, start_min: all ? 0 : toMin(body.start), end_min: all ? 1440 : toMin(body.end), reason: String(body.reason || '').slice(0, 200), endDate: endDate || body.date });
       save();
-      return json(201, { id: d.nextId - 1 });
+      var inside = endDate ? d.bookings.filter(function (b) { return b.status === 'confirmed' && b.date >= body.date && b.date <= endDate; }).length : undefined;
+      return json(201, endDate ? { id: d.nextId - 1, bookingsInside: inside } : { id: d.nextId - 1 });
     }
     if ((m = p.match(/^\/api\/admin\/blocks\/(\d+)$/)) && method === 'DELETE') {
       var before = d.blocks.length;
