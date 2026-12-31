@@ -183,7 +183,7 @@
     }
     if (p === '/api/admin/email') {
       // Mirrors the real server: the address and sender are built in; only the Brevo key is set.
-      var em = Object.assign({ on: false, source: 'none', service: 'brevo', to: ['FelixEtin@gmail.com'], sender: 'FelixEtin@gmail.com', hasPassword: false, confirmClients: true, savedAt: null, restoredFrom: '', storage: { dir: '(preview)', safe: true, copies: 0 } }, d.email || {});
+      var em = Object.assign({ on: false, source: 'none', service: 'brevo', to: ['FelixEtin@gmail.com'], sender: 'appointments@massagecalgary.ca', hasPassword: false, confirmClients: true, savedAt: null, restoredFrom: '', storage: { dir: '(preview)', safe: true, copies: 0 } }, d.email || {});
       if (method === 'GET') return json(200, em);
       if (method === 'DELETE') return json(405, { error: 'Booking emails can’t be turned off. They always go to the address built into the website.' });
       if (method === 'PUT') {

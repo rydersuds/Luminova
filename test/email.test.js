@@ -69,7 +69,7 @@ async function book(extra = {}) {
 
 test('the address and sender are built in; only the API key is missing at first', async () => {
   assert.equal(TO, 'FelixEtin@gmail.com');
-  assert.equal(SENDER, 'FelixEtin@gmail.com');
+  assert.equal(SENDER, 'appointments@massagecalgary.ca');
   assert.equal((await fetch(base + '/api/admin/email')).status, 401);
   const s = await status();
   assert.deepEqual([s.on, s.source, s.to, s.sender, s.hasPassword], [false, 'none', [TO], SENDER, false]);

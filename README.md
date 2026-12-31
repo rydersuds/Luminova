@@ -54,7 +54,7 @@ ADMIN_PASSWORD=choose-a-strong-password npm start
 Booking emails are built into the code. In `config.js`:
 
 ```js
-bookingEmail: { to: 'FelixEtin@gmail.com', sender: 'FelixEtin@gmail.com' },
+bookingEmail: { to: 'FelixEtin@gmail.com', sender: 'appointments@massagecalgary.ca' },
 ```
 
 Every booking is emailed to `to`, sent through Brevo from `sender`. If the client gave an email address, they also get a confirmation from the same sender, and their replies go to `to`. These can't be changed or lost from the admin. To change them, edit `config.js` and push.
@@ -65,7 +65,7 @@ Every booking is emailed to `to`, sent through Brevo from `sender`. If the clien
 - **Or the admin's Emails tab:** paste the key and click **Save & send test email**. It's saved in the database, with spare copies outside the website's files: `email-settings.json` in the data folder, and `.massagefenix-email.json` in the hosting account's home folder and next to the site folder. These copies are readable by the account only. If the database ever starts without the key, the site puts it back from the newest copy and says so in the Emails tab.
 
 Brevo setup (the Emails tab shows these steps too):
-- The sender (FelixEtin@gmail.com) must be a verified sender in Brevo: **Senders, Domains & Dedicated IPs → Senders**.
+- The sender (appointments@massagecalgary.ca) must be a verified sender in Brevo: **Senders, Domains & Dedicated IPs → Senders**.
 - Create the key under **SMTP & API → API Keys** (it starts with `xkeysib-`, not `xsmtpsib-`).
 - Under **Security → Authorised IPs**, turn off blocking of unknown IP addresses. Hosting IP addresses change.
 

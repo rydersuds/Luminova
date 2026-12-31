@@ -152,7 +152,7 @@ test('booking email settings come back by themselves even if the whole data fold
     const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
     assert.equal(e.on, true);
     assert.deepEqual(e.to, ['FelixEtin@gmail.com']);
-    assert.equal(e.sender, 'FelixEtin@gmail.com');
+    assert.equal(e.sender, 'appointments@massagecalgary.ca');
     assert.equal(e.hasPassword, true, 'the API key came back too');
     assert.equal(e.restoredFrom, '.massagefenix-email.json');
     assert.equal(e.source, 'admin');
@@ -189,6 +189,6 @@ test('booking emails can be set up in the host’s settings, where no update can
     assert.equal(e.on, true);
     assert.equal(e.source, 'env');
     assert.equal(e.service, 'brevo');
-    assert.deepEqual([e.to, e.sender], [['FelixEtin@gmail.com'], 'FelixEtin@gmail.com']);
+    assert.deepEqual([e.to, e.sender], [['FelixEtin@gmail.com'], 'appointments@massagecalgary.ca']);
   });
 });
