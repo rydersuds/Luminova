@@ -2,8 +2,11 @@
 module.exports = {
   timezone: 'America/Edmonton',
 
-  // Where booking emails go unless the admin's Emails tab (or NOTIFY_EMAIL) says otherwise.
-  bookingEmailsTo: 'FelixEtin@gmail.com',
+  // Booking emails, built in: new bookings are emailed to `to`, sent through Brevo from `sender`
+  // (which must be a verified sender in Brevo). Clients' confirmations come from the same sender,
+  // and their replies go to `to`. The Brevo API key is not kept here (this code is public): set
+  // BREVO_API_KEY in GoDaddy's app settings, or paste it once in the admin's Emails tab.
+  bookingEmail: { to: 'FelixEtin@gmail.com', sender: 'FelixEtin@gmail.com' },
 
   // Shown in the confirmation email clients get after booking.
   studio: { name: 'Massage Fenix', address: '70 Elgin Meadows Way SE, Calgary, AB', phone: '403-714-9481' },

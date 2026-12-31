@@ -182,15 +182,17 @@
       }
     }
     if (p === '/api/admin/email') {
-      var em = d.email || { on: false, source: 'none', to: [], host: '', port: 465, user: '', hasPassword: false };
+      // Mirrors the real server: the address and sender are built in; only the Brevo key is set.
+      var em = Object.assign({ on: false, source: 'none', service: 'brevo', to: ['FelixEtin@gmail.com'], sender: 'FelixEtin@gmail.com', hasPassword: false, confirmClients: true, savedAt: null, restoredFrom: '', storage: { dir: '(preview)', safe: true, copies: 0 } }, d.email || {});
       if (method === 'GET') return json(200, em);
-      if (method === 'DELETE') return json(405, { error: 'Booking emails can’t be turned off. To send them somewhere else, change the settings and click Save.' });
+      if (method === 'DELETE') return json(405, { error: 'Booking emails can’t be turned off. They always go to the address built into the website.' });
       if (method === 'PUT') {
-        var to = String(body.to || '').split(/[,;\s]+/).filter(Boolean);
-        if (!to.length || !String(body.user || '').trim() || !String(body.host || '').trim() || (!body.pass && !em.hasPassword)) return json(400, { error: 'Fill in who gets the emails, the account that sends them and its password.' });
-        d.email = { on: true, source: 'admin', to: to, host: String(body.host).trim(), port: +body.port || 465, user: String(body.user).trim(), hasPassword: true };
+        var key = String(body.pass || '').trim();
+        if (!key && !em.hasPassword) return json(400, { error: 'Paste your Brevo API key.' });
+        if (key && !/^[\w-]{20,200}$/.test(key)) return json(400, { error: 'That doesn’t look like a Brevo API key (it starts with xkeysib-).' });
+        d.email = { on: true, source: 'admin', hasPassword: true, confirmClients: body.confirmClients !== false, savedAt: new Date().toISOString(), storage: { dir: '(preview)', safe: true, copies: 2 } };
         save();
-        return json(200, d.email);
+        return json(200, Object.assign({}, em, d.email));
       }
     }
     if (p === '/api/admin/email/test' && method === 'POST') return json(400, { error: 'This is a preview, so no email is sent. On the live site this sends a real test email.' });

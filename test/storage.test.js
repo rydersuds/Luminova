@@ -15,7 +15,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 function copySite() {
   fs.rmSync(site, { recursive: true, force: true });
   fs.mkdirSync(site, { recursive: true });
-  for (const f of ['server.js', 'config.js', 'mailer.js', 'package.json', 'public', 'admin']) {
+  for (const f of ['server.js', 'config.js', 'package.json', 'public', 'admin']) {
     fs.cpSync(path.join(repo, f), path.join(site, f), { recursive: true });
   }
 }
@@ -25,7 +25,7 @@ async function run(env, fn) {
   port += 1;
   const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server.js'], {
     cwd: site,
-    env: { PATH: process.env.PATH, HOME: home, PORT: String(port), ADMIN_PASSWORD: 'secret', SMTP_HOST: '', NOTIFY_WEBHOOK_URL: '', ...env },
+    env: { PATH: process.env.PATH, HOME: home, PORT: String(port), ADMIN_PASSWORD: 'secret', BREVO_API_KEY: '', NOTIFY_WEBHOOK_URL: '', ...env },
   });
   let log = '';
   proc.stdout.on('data', (d) => { log += d; });
@@ -45,6 +45,7 @@ function nextWeekday(dow) {
 const date = nextWeekday(4);
 const refs = async (base) => (await (await fetch(`${base}/api/admin/bookings?from=${date}&to=${date}`, { headers: auth })).json()).bookings.map((b) => b.ref);
 const emailTo = async (base) => (await (await fetch(`${base}/api/admin/email`, { headers: auth })).json()).to;
+const hasKey = async (base) => (await (await fetch(`${base}/api/admin/email`, { headers: auth })).json()).hasPassword;
 
 test('bookings and email settings survive an update that replaces the site folder', async () => {
   copySite();
@@ -66,7 +67,8 @@ test('bookings and email settings survive an update that replaces the site folde
   // The update arrives (no DATA_DIR): the bookings move outside the site folder by themselves.
   await run({}, async (base, log) => {
     assert.deepEqual(await refs(base), [ref]);
-    assert.deepEqual(await emailTo(base), ['info@example.com']);
+    assert.deepEqual(await emailTo(base), ['FelixEtin@gmail.com']);
+    assert.equal(await hasKey(base), true);
     assert.match(log(), /outside the site folder, safe from updates/);
     assert.match(log(), /Copied the existing bookings/);
   });
@@ -85,7 +87,8 @@ test('bookings and email settings survive an update that replaces the site folde
   assert.ok(!fs.existsSync(path.join(site, 'data')));
   await run({}, async (base, log) => {
     assert.deepEqual(await refs(base), [ref]);
-    assert.deepEqual(await emailTo(base), ['info@example.com']);
+    assert.deepEqual(await emailTo(base), ['FelixEtin@gmail.com']);
+    assert.equal(await hasKey(base), true);
     assert.doesNotMatch(log(), /Copied the existing bookings/);
   });
   const left = fs.readdirSync(backups);
@@ -131,7 +134,7 @@ test('booking email settings come back by themselves even if the whole data fold
   await run({}, async (base) => {
     const saved = await fetch(base + '/api/admin/email', {
       method: 'PUT', headers: { 'Content-Type': 'application/json', ...auth },
-      body: JSON.stringify({ to: 'FelixEtin@gmail.com', service: 'brevo', user: 'bookings@example.com', pass: key }),
+      body: JSON.stringify({ pass: key }),
     });
     const e = await saved.json();
     assert.ok(saved.ok, JSON.stringify(e));
@@ -149,17 +152,18 @@ test('booking email settings come back by themselves even if the whole data fold
     const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
     assert.equal(e.on, true);
     assert.deepEqual(e.to, ['FelixEtin@gmail.com']);
-    assert.equal(e.user, 'bookings@example.com');
+    assert.equal(e.sender, 'FelixEtin@gmail.com');
     assert.equal(e.hasPassword, true, 'the API key came back too');
     assert.equal(e.restoredFrom, '.massagefenix-email.json');
-    assert.match(log(), /restored them from .*\.massagefenix-email\.json/);
+    assert.equal(e.source, 'admin');
+    assert.match(log(), /restored it from .*\.massagefenix-email\.json/);
   });
   // ...and the database has them again, so the next start is normal.
   await run({}, async (base, log) => {
     const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
     assert.equal(e.on, true);
     assert.equal(e.restoredFrom, '');
-    assert.doesNotMatch(log(), /restored them/);
+    assert.doesNotMatch(log(), /restored it/);
   });
 });
 
@@ -180,11 +184,11 @@ test('booking emails can be set up in the host’s settings, where no update can
   copySite();
   fs.rmSync(path.join(home, 'massagefenix-data'), { recursive: true, force: true });
   fs.rmSync(path.join(home, '.massagefenix-email.json'), { force: true });
-  await run({ BREVO_API_KEY: 'xkeysib-' + 'c'.repeat(40), BREVO_SENDER: 'bookings@example.com' }, async (base) => {
+  await run({ BREVO_API_KEY: 'xkeysib-' + 'c'.repeat(40) }, async (base) => {
     const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
     assert.equal(e.on, true);
     assert.equal(e.source, 'env');
     assert.equal(e.service, 'brevo');
-    assert.deepEqual(e.to, ['FelixEtin@gmail.com'], 'goes to Felix unless NOTIFY_EMAIL says otherwise');
+    assert.deepEqual([e.to, e.sender], [['FelixEtin@gmail.com'], 'FelixEtin@gmail.com']);
   });
 });

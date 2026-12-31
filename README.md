@@ -18,7 +18,7 @@ ADMIN_PASSWORD=choose-a-strong-password npm start
 | `ADMIN_PASSWORD` | The staff password. Turns on the admin; it's disabled when this is unset. Can be set in a private `.env` file in the project folder (see `.env.example`); `.env` is in `.gitignore` and never committed. |
 | `COOKIE_SECURE` | Set to `1` when the site is served over HTTPS (or use `TRUST_PROXY=1` behind an HTTPS proxy) so the login cookie is marked Secure. |
 | `DATA_DIR` | Where the SQLite database is stored (default: `massagefenix-data` in the home folder, outside the site). Use a persistent disk in production. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `NOTIFY_EMAIL` | Optional. Email each new booking (simpler: the admin's Emails tab); see "Booking emails" below. `SMTP_FROM` optionally sets the sender (default: `SMTP_USER`); `SITE_URL` adds an admin link. |
+| `BREVO_API_KEY` | Optional. The Brevo API key for booking emails (or paste it in the admin's Emails tab); see "Booking emails" below. `SITE_URL` adds an admin link to the emails. |
 | `NOTIFY_WEBHOOK_URL` | Optional. Each new booking is POSTed here as JSON with a `text` summary. This works with Slack, or with Zapier or Make to forward bookings by email or SMS. |
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy so rate limiting uses the real client IP. |
 
@@ -51,33 +51,28 @@ ADMIN_PASSWORD=choose-a-strong-password npm start
 
 ## Booking emails
 
-Every new booking can be emailed to the studio. The server sends it through an ordinary email account over SMTP, with no extra services.
+Booking emails are built into the code. In `config.js`:
 
-**Easiest: the admin's Emails tab.** Log in, open **Emails**, enter who should get the emails, pick the provider (Gmail, Outlook, Yahoo, iCloud or Other), and enter the sending account and its password, then click **Save & send test email**. It's saved in the database (so it needs the same persistent disk as bookings), takes effect at once without a restart, and the password is never shown again. Booking emails can't be turned off from the admin; saving new settings replaces the old ones.
-
-**Saved settings can't get lost.** Every save also writes spare copies outside the website's files: `email-settings.json` in the data folder, and `.massagefenix-email.json` in the hosting account's home folder (and next to the site folder). These copies are readable by the hosting account only. If the database ever starts without email settings, the site puts them back from the newest spare copy and says so in the Emails tab. The Emails tab also shows when the settings were saved and where data is kept. It shows a red warning if data is kept inside the site folder.
-
-**The most durable option: GoDaddy's app settings.** In cPanel → **Setup Node.js App** → your app → **Environment variables**, add `BREVO_API_KEY` (the `xkeysib-…` key) and `BREVO_SENDER` (the sender email verified in Brevo), then restart the app. These live in the hosting account, not in any file, so no update can touch them. They're used whenever nothing is saved in the Emails tab. Emails go to `bookingEmailsTo` in `config.js` (FelixEtin@gmail.com) unless `NOTIFY_EMAIL` says otherwise.
-
-**If the host blocks email ports** (many free hosting plans do: the test says it couldn't connect on 465 or 587), choose **Brevo** in the Emails tab. Brevo is an email service with a free plan that sends over HTTPS with an API key, so blocked ports don't matter, and it also avoids Microsoft's switch-off of password sign-in. Verify the sender address in Brevo, create an API key (it starts with `xkeysib-`), and turn off Brevo's blocking of unknown IP addresses (cloud hosts' addresses change); the tab shows these steps.
-
-**Or with environment variables** (used when nothing is saved in the Emails tab). Add these lines to `.env` (or the host's environment settings) and restart:
-
-```
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=465
-SMTP_USER=the.account@gmail.com
-SMTP_PASS=the-app-password
-NOTIFY_EMAIL=info@massagecalgary.ca
-SITE_URL=https://massagecalgary.ca
+```js
+bookingEmail: { to: 'FelixEtin@gmail.com', sender: 'FelixEtin@gmail.com' },
 ```
 
-- `SITE_URL` (optional) adds a "See all bookings" link to the admin in each email.
-- `NOTIFY_EMAIL` is who gets the emails; separate several addresses with commas.
-- Gmail: turn on 2-Step Verification for the account, then create an app password at myaccount.google.com/apppasswords and use it as `SMTP_PASS` (the normal password won't work). Outlook/Hotmail: `smtp-mail.outlook.com`, port `587`. A mailbox from your web host (such as info@massagecalgary.ca): use the "outgoing server (SMTP)" settings your host gives you, usually port `465`.
+Every booking is emailed to `to`, sent through Brevo from `sender`. If the client gave an email address, they also get a confirmation from the same sender, and their replies go to `to`. These can't be changed or lost from the admin. To change them, edit `config.js` and push.
+
+**The one thing not in the code is the Brevo API key.** This repository is public, so a key committed here would be copied, and Brevo would switch it off. Set the key once, in either place:
+
+- **GoDaddy's app settings (most durable):** cPanel → **Setup Node.js App** → your app → **Environment variables**. Add `BREVO_API_KEY` set to the `xkeysib-…` key, save, and restart the app. It lives in the hosting account, not in any file, so no update can touch it.
+- **Or the admin's Emails tab:** paste the key and click **Save & send test email**. It's saved in the database, with spare copies outside the website's files: `email-settings.json` in the data folder, and `.massagefenix-email.json` in the hosting account's home folder and next to the site folder. These copies are readable by the account only. If the database ever starts without the key, the site puts it back from the newest copy and says so in the Emails tab.
+
+Brevo setup (the Emails tab shows these steps too):
+- The sender (FelixEtin@gmail.com) must be a verified sender in Brevo: **Senders, Domains & Dedicated IPs → Senders**.
+- Create the key under **SMTP & API → API Keys** (it starts with `xkeysib-`, not `xsmtpsib-`).
+- Under **Security → Authorised IPs**, turn off blocking of unknown IP addresses. Hosting IP addresses change.
+
+More details:
+- Booking emails can't be turned off. The admin's Appointments tab shows a red warning if the last email failed, with Brevo's reason. Booking still works either way.
 - Each email lists the client, phone, email, massage, date and time, price and notes. Replying to it writes to the client.
-- The admin's Appointments tab also shows where emails go and has a **Send test email** button. If sending fails, it shows the mail server's reason; booking still works either way.
-- The password is only sent over an encrypted connection (port 465, or 587 with STARTTLS).
+- `SITE_URL` (optional, for example `https://massagecalgary.ca`) adds a "See all bookings" link to each email.
 
 ## Google Tag Manager / Analytics
 

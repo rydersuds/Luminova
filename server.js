@@ -9,7 +9,6 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const config = require('./config');
-const { sendMail } = require('./mailer');
 
 // Private settings (like ADMIN_PASSWORD) as NAME=value lines, never in GitHub. In order, the
 // first one to set a value wins:
@@ -75,24 +74,10 @@ const DATA_PLACE = chooseDataDir();
 const DATA_DIR = DATA_PLACE.dir;
 const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim();
 const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
-// Email for new bookings: an SMTP account to send from, and who to tell. Set in the admin's
-// Emails tab (saved in the database), or with SMTP_* and NOTIFY_EMAIL environment variables.
-// With BREVO_API_KEY (and BREVO_SENDER) set on the host, emails go through Brevo. Settings on the
-// host (cPanel's Setup Node.js App) live outside the site's files, so nothing can wipe them.
+// The site's public address, for the "See all bookings" link in emails. Set, never taken from a booking request.
+const SITE_URL = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+// The Brevo API key for booking emails, when it's kept in the host's settings (see "Booking emails").
 const BREVO_KEY = (process.env.BREVO_API_KEY || '').trim();
-const ENV_EMAIL = {
-  ...(BREVO_KEY ? { service: 'brevo' } : {}),
-  host: BREVO_KEY ? 'api.brevo.com' : (process.env.SMTP_HOST || '').trim(),
-  port: BREVO_KEY ? 443 : Number(process.env.SMTP_PORT) || 465,
-  user: (process.env.BREVO_SENDER || process.env.SMTP_USER || '').trim(),
-  pass: BREVO_KEY || (process.env.SMTP_PASS || '').replace(/\s+/g, ''), // app passwords are often copied with spaces
-  from: (process.env.SMTP_FROM || '').trim(),
-  to: (process.env.NOTIFY_EMAIL || config.bookingEmailsTo || '').split(',').map((s) => s.trim()).filter(Boolean),
-  // The site's public address, for the admin link in emails. Set, never taken from a booking request.
-  siteUrl: (process.env.SITE_URL || '').trim().replace(/\/+$/, ''),
-  // Clients get a confirmation email too, unless CLIENT_EMAILS=0.
-  confirmClients: process.env.CLIENT_EMAILS !== '0',
-};
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -539,12 +524,16 @@ function fmtTime12(hhmm) {
   return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
-const SMTP_PORTS = [465, 587, 25, 2525];
-// Spare copies of the saved email settings, outside the database, so that if the database is ever
-// lost or replaced the settings come back by themselves on the next start (see restoreEmailSettings).
-// They hold the same things as the database (including the email password / API key), readable by
-// the hosting account only.
-// EMAIL_COPY_DIRS (comma-separated folders) replaces the extra places; the tests use it.
+// ---------- Booking emails (built in) ----------
+// Who gets the booking emails and who they come from are fixed in config.js (bookingEmail), and they
+// always go through Brevo. The one thing that isn't in the code is the Brevo API key: the code is on
+// public GitHub, where a key would be copied and Brevo would switch it off. The key comes from the
+// host's BREVO_API_KEY setting, or is pasted once in the admin's Emails tab (saved in the database
+// with spare copies outside the site's files, so it comes back by itself if the database is lost).
+const MAIL = config.bookingEmail;
+const isBrevoKey = (k) => typeof k === 'string' && /^[\w-]{20,200}$/.test(k) && !/^xsmtpsib-/.test(k);
+// Spare copies of the saved settings. EMAIL_COPY_DIRS (comma-separated folders) replaces the extra
+// places; the tests use it. They hold the API key, readable by the hosting account only.
 const EMAIL_COPY_DIRS = process.env.EMAIL_COPY_DIRS !== undefined
   ? process.env.EMAIL_COPY_DIRS.split(',').map((s) => s.trim()).filter(Boolean)
   : [os.homedir(), path.dirname(__dirname)];
@@ -552,18 +541,17 @@ const EMAIL_COPIES = [...new Set([
   path.join(DATA_DIR, 'email-settings.json'),
   ...EMAIL_COPY_DIRS.map((d) => path.join(d, '.massagefenix-email.json')),
 ])].filter((f) => !insideSite(f) || f.startsWith(DATA_DIR + path.sep));
-const validSavedEmail = (v) => Boolean(v && typeof v === 'object' && v.host && v.pass && Array.isArray(v.to) && v.to.length);
+// A saved Brevo key (older settings may hold an email password instead, which isn't one).
+const savedBrevoKey = (v) => (v && typeof v === 'object' && (v.service === 'brevo' || /^xkeysib-/.test(v.pass || '')) && isBrevoKey(v.pass) ? v.pass : '');
+const validSavedEmail = (v) => Boolean(savedBrevoKey(v));
 function writeEmailCopies(value) {
-  const wrote = [];
   for (const file of EMAIL_COPIES) {
     try {
       const tmp = `${file}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
       fs.renameSync(tmp, file);
-      wrote.push(file);
     } catch { /* that place isn't writable: the others still have it */ }
   }
-  return wrote;
 }
 function readEmailCopies() {
   const found = [];
@@ -575,80 +563,65 @@ function readEmailCopies() {
   }
   return found.sort((a, b) => String(b.value.savedAt || '').localeCompare(String(a.value.savedAt || '')));
 }
+function savedEmail() {
+  const row = q.getSetting.get('email');
+  if (!row) return null;
+  try { return JSON.parse(row.value); } catch { return null; }
+}
 function saveEmailSettings(value) {
   const v = { ...value, savedAt: new Date().toISOString() };
   q.setSetting.run('email', JSON.stringify(v));
   writeEmailCopies(v);
 }
 let emailRestoredFrom = '';
-// On start: if the database has no email settings but a spare copy does, put them back.
-// If the database has them, refresh the spare copies (so existing setups get copies too).
+// On start: if the database has no API key but a spare copy does, put it back. If the database has
+// one, refresh the spare copies (so existing setups get copies too).
 function restoreEmailSettings() {
-  const row = q.getSetting.get('email');
-  let saved = null;
-  if (row) { try { saved = JSON.parse(row.value); } catch { saved = null; } }
+  const saved = savedEmail();
   if (validSavedEmail(saved)) { writeEmailCopies(saved); return; }
   const [best] = readEmailCopies();
   if (!best) return;
   q.setSetting.run('email', JSON.stringify(best.value));
   emailRestoredFrom = best.file;
   writeEmailCopies(best.value);
-  console.warn(`Booking email settings were missing from the database; restored them from ${best.file}`);
+  console.warn(`The Brevo API key was missing from the database; restored it from ${best.file}`);
 }
-// The email settings in use: the admin's saved ones if any, otherwise the environment's.
+// The email setup in use. Addresses always come from config.js; older saved settings may hold
+// other addresses or an email password, which are ignored.
 function emailSettings() {
-  const row = q.getSetting.get('email');
-  let saved = null;
-  if (row) { try { saved = JSON.parse(row.value); } catch { saved = null; } }
-  const e = saved ? { ...saved, source: 'admin' } : { ...ENV_EMAIL, source: ENV_EMAIL.host ? 'env' : 'none' };
-  e.from = e.from || (EMAIL_RE.test(e.user || '') ? `Massage Fenix website <${e.user}>` : (e.to && e.to[0]) || '');
-  e.on = Boolean(e.host && e.from && e.to && e.to.length);
-  return e;
+  const saved = savedEmail() || {};
+  const savedKey = savedBrevoKey(saved);
+  const pass = BREVO_KEY || savedKey;
+  return {
+    service: 'brevo', user: MAIL.sender, to: [MAIL.to], pass,
+    source: BREVO_KEY ? 'env' : savedKey ? 'admin' : 'none',
+    on: Boolean(pass),
+    confirmClients: saved.confirmClients !== false,
+    savedAt: savedKey ? saved.savedAt || null : null,
+    siteUrl: SITE_URL || saved.siteUrl || '',
+  };
 }
 function validateEmailSettings(b, current) {
   const errors = [];
-  const to = String(b.to || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
-  if (!to.length) errors.push('Enter the email address that should get booking emails.');
-  else if (to.length > 5) errors.push('Use at most 5 addresses.');
-  else if (!to.every((x) => EMAIL_RE.test(x))) errors.push('One of the “send to” addresses doesn’t look right.');
-  if (b.service === 'brevo') {
-    // Brevo sends over HTTPS with an API key, so it works even where hosting blocks email ports.
-    const user = String(b.user || '').trim();
-    if (!EMAIL_RE.test(user)) errors.push('Enter the sender email you verified in Brevo.');
-    let key = String(b.pass || '').trim();
-    if (!key && current && current.source === 'admin' && current.service === 'brevo') key = current.pass;
-    if (!key) errors.push('Paste your Brevo API key.');
-    else if (/^xsmtpsib-/.test(key)) errors.push('That’s Brevo’s SMTP key. Create an API key instead (it starts with xkeysib-).');
-    else if (!/^[\w-]{20,200}$/.test(key)) errors.push('That doesn’t look like a Brevo API key (it starts with xkeysib-).');
-    return { errors, value: { service: 'brevo', host: 'api.brevo.com', port: 443, user, pass: key, to, confirmClients: b.confirmClients !== false } };
-  }
-  const host = String(b.host || '').trim().toLowerCase();
-  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(host) || host.length > 253) errors.push('Enter the mail server (for example smtp.gmail.com).');
-  const port = Number(b.port);
-  if (!SMTP_PORTS.includes(port)) errors.push('The port should be 465 or 587.');
-  const user = String(b.user || '').trim();
-  if (!user || user.length > 254 || /[\r\n]/.test(user)) errors.push('Enter the email account that sends the emails.');
-  let pass = String(b.pass || '').replace(/\s+/g, '');
-  // A blank password keeps the saved one, as long as it's the same account.
-  if (!pass && current && current.source === 'admin' && current.user === user && current.host === host) pass = current.pass;
-  if (!pass) errors.push('Enter the password (for Gmail, an app password).');
-  if (pass.length > 200) errors.push('That password is too long.');
-  return { errors, value: { host, port, user, pass, to, confirmClients: b.confirmClients !== false } };
+  let key = String(b.pass || '').trim();
+  if (!key && current.source === 'admin') key = current.pass; // blank keeps the saved key
+  if (key && /^xsmtpsib-/.test(key)) errors.push('That’s Brevo’s SMTP key. Create an API key instead (it starts with xkeysib-).');
+  else if (key && !isBrevoKey(key)) errors.push('That doesn’t look like a Brevo API key (it starts with xkeysib-).');
+  else if (!key && !BREVO_KEY) errors.push('Paste your Brevo API key.');
+  return { errors, value: { service: 'brevo', pass: key, confirmClients: b.confirmClients !== false } };
 }
 const publicEmailSettings = (e) => ({
-  on: e.on, source: e.source, service: e.service || 'smtp', to: e.to || [], host: e.host || '', port: e.port || 465, user: e.user || '', hasPassword: Boolean(e.pass),
+  on: e.on, source: e.source, service: 'brevo', to: e.to, sender: e.user, hasPassword: Boolean(e.pass),
   confirmClients: e.confirmClients !== false,
   savedAt: e.savedAt || null,
   restoredFrom: emailRestoredFrom ? path.basename(emailRestoredFrom) : '',
-  defaultTo: config.bookingEmailsTo || '',
   storage: { dir: DATA_DIR, safe: DATA_PLACE.safe, copies: readEmailCopies().length },
 });
-// Settings saved before client confirmations existed have no choice stored: they're on.
 const confirmsClients = (e) => e.on && e.confirmClients !== false;
 
 // Brevo's transactional email API (https://developers.brevo.com/reference/sendtransacemail).
 const BREVO_URL = process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email';
-async function sendBrevo(e, { subject, text, replyTo, to, senderName }) {
+async function sendEmail(e, { subject, text, replyTo, to, senderName }) {
   const addr = (s) => { const m = String(s).match(/^\s*(.*?)\s*<([^<>]+)>\s*$/); return m ? { name: m[1] || undefined, email: m[2] } : { email: String(s).trim() }; };
   let res;
   try {
@@ -671,56 +644,14 @@ async function sendBrevo(e, { subject, text, replyTo, to, senderName }) {
   const body = await res.json().catch(() => ({}));
   throw Object.assign(new Error(`Brevo said: ${body.message || res.statusText} (${res.status})`), { brevo: res.status, brevoCode: body.code || '' });
 }
-
-// Send with the saved settings. If the mail server can't even be reached on its port (hosts
-// often block one of the two), try the other standard port and remember the one that works.
-async function sendEmail(e, message) {
-  if (e.service === 'brevo') return sendBrevo(e, message);
-  try {
-    return await sendMail({ ...e, ...message, timeoutMs: 12000 });
-  } catch (err) {
-    const other = { 465: 587, 587: 465 }[e.port];
-    if (err.stage !== 'connect' || !other) throw err;
-    try {
-      await sendMail({ ...e, ...message, port: other, timeoutMs: 12000 });
-    } catch (err2) {
-      if (err2.stage === 'connect') { err2.triedPorts = [e.port, other]; throw err2; }
-      throw err2;
-    }
-    if (e.source === 'admin') {
-      const { source, on, from, savedAt, ...saved } = e;
-      saveEmailSettings({ ...saved, port: other });
-    }
-  }
-}
-// Turn mail errors into something the studio can act on.
+// Turn Brevo errors into something the studio can act on.
 function explainEmailError(err, e) {
-  const msg = String(err && err.message || err) + (err && err.errors ? ` ${[...new Set(err.errors.map((x) => x.code || x.message))].join(', ')}` : '');
-  if (err && err.brevo) {
-    if (err.brevo === 'network') return `${msg}. Please try again in a minute.`;
-    if (/unrecogni[sz]ed IP/i.test(msg)) return `Brevo blocked the website because it doesn’t recognise its IP address. In Brevo, open your name (top right) → Security → Authorised IPs and turn off “blocking of unknown IP addresses”, then save here again. (${msg})`;
-    if (err.brevo === 401) return `Brevo didn’t accept the API key. In Brevo, go to your name (top right) → SMTP & API → API Keys, create a new key, and paste it here. (${msg})`;
-    if (/sender/i.test(msg)) return `Brevo won’t send from ${e.user} yet. In Brevo, go to your name (top right) → Senders, Domains & Dedicated IPs → Senders, add ${e.user} and click the link in the email Brevo sends you. (${msg})`;
-    if (/not.*activ|suspend|permission_denied/i.test(msg)) return `Brevo hasn’t activated sending for this account yet. Check your email from Brevo, or contact Brevo support to activate it. (${msg})`;
-    return msg;
-  }
-  const gmail = /gmail\.com$/.test(e.host);
-  const microsoft = /(outlook|office365|hotmail|live)\.com$/.test(e.host);
-  if (err && err.stage === 'connect') {
-    if (/ENOTFOUND|EAI_AGAIN/.test(msg)) return `The mail server “${e.host}” wasn’t found. Check the server name.`;
-    if (/CERT|certificate|altname|self.signed/i.test(msg)) return `The mail server’s security certificate doesn’t match “${e.host}”. Use the exact server name your email provider gives you.`;
-    const ports = err.triedPorts ? `ports ${err.triedPorts.join(' and ')}` : `port ${e.port}`;
-    return `Couldn’t connect to ${e.host} (tried ${ports}). Your website’s hosting is probably blocking outgoing email: some plans do, for example Render’s free plan and Railway’s free and trial plans. A paid plan or a different host fixes it. (${msg})`;
-  }
-  if (/^Logging in/.test(msg)) {
-    if (microsoft) {
-      return `Microsoft didn’t accept the login. Microsoft is switching off password sign-in for sending from websites, so even the right password can be refused. Easiest fix: send from a free Gmail account instead (choose Gmail in the Emails tab); booking emails can still go to your Microsoft address. (${msg})`;
-    }
-    return gmail
-      ? `Gmail didn’t accept the login. Check the Gmail address, and use a 16-letter app password, not the normal password (it needs 2-Step Verification turned on). (${msg})`
-      : `The mail server didn’t accept the login. Check the email address and password. (${msg})`;
-  }
-  if (/^Sender address/.test(msg)) return `The mail server won’t send from that address. Use the same address you log in with. (${msg})`;
+  const msg = String(err && err.message || err);
+  if (err && err.brevo === 'network') return `${msg}. Please try again in a minute.`;
+  if (/unrecogni[sz]ed IP/i.test(msg)) return `Brevo blocked the website because it doesn’t recognise its IP address. In Brevo, open your name (top right) → Security → Authorised IPs and turn off “blocking of unknown IP addresses”, then click Save & send test email again. (${msg})`;
+  if (err && err.brevo === 401) return `Brevo didn’t accept the API key. In Brevo, go to your name (top right) → SMTP & API → API Keys, create a new key, and paste it in the Emails tab. (${msg})`;
+  if (/sender/i.test(msg)) return `Brevo won’t send from ${e.user} yet. In Brevo, go to your name (top right) → Senders, Domains & Dedicated IPs → Senders, add ${e.user} and click the link in the email Brevo sends you. (${msg})`;
+  if (/not.*activ|suspend|permission_denied/i.test(msg)) return `Brevo hasn’t activated sending for this account yet. Check your email from Brevo, or contact Brevo support to activate it. (${msg})`;
   return msg;
 }
 
@@ -786,12 +717,8 @@ async function emailNotify(booking) {
     recordSend(why);
   }
   if (!confirmsClients(e) || !EMAIL_RE.test(booking.email || '')) return;
-  const fromAddr = (String(e.from).match(/<([^<>]+)>/) || [])[1] || e.from;
   try {
-    await sendEmail(e, {
-      to: [booking.email], from: `${config.studio.name} <${fromAddr}>`, senderName: config.studio.name,
-      replyTo: e.to[0], ...clientEmail(booking),
-    });
+    await sendEmail(e, { to: [booking.email], senderName: config.studio.name, replyTo: e.to[0], ...clientEmail(booking) });
   } catch (err) {
     console.error('Client confirmation email failed:', explainEmailError(err, e));
   }
@@ -927,23 +854,23 @@ async function handle(req, res) {
       const { errors, value } = validateEmailSettings(await readJson(req), emailSettings());
       if (errors.length) return send(res, 400, { error: errors.join(' '), errors });
       // The admin is signed in, so the address they're using is the site's own address.
-      value.siteUrl = ENV_EMAIL.siteUrl || `${isHttps(req) ? 'https' : 'http'}://${String(req.headers.host || '').replace(/[^\w.:-]/g, '')}`;
+      value.siteUrl = SITE_URL || `${isHttps(req) ? 'https' : 'http'}://${String(req.headers.host || '').replace(/[^\w.:-]/g, '')}`;
       saveEmailSettings(value);
       return send(res, 200, publicEmailSettings(emailSettings()));
     }
     // Booking emails can be changed (Save new settings) but never turned off from the admin.
     if (p === '/api/admin/email' && req.method === 'DELETE') {
-      return send(res, 405, { error: 'Booking emails can’t be turned off. To send them somewhere else, change the settings and click Save.' });
+      return send(res, 405, { error: 'Booking emails can’t be turned off. They always go to the address built into the website.' });
     }
     if (p === '/api/admin/email/test' && req.method === 'POST') {
       const e = emailSettings();
-      if (!e.on) return send(res, 400, { error: 'Booking emails aren’t set up yet. Fill in the Emails tab and click Save.' });
+      if (!e.on) return send(res, 400, { error: 'Booking emails need the Brevo API key. Paste it in the Emails tab and click Save.' });
       if (Date.now() - lastTestEmail < 5000) return send(res, 429, { error: 'Please wait a few seconds before sending another test.' });
       lastTestEmail = Date.now();
       try {
         await sendEmail(e, { subject: 'Test: booking emails are working', text: 'This is a test from your Massage Fenix website.\n\nNew bookings will be emailed to this address.' });
         recordSend(null);
-        return send(res, 200, { ok: true, to: e.to, port: emailSettings().port });
+        return send(res, 200, { ok: true, to: e.to });
       } catch (err) {
         console.error('Test email failed:', err.message);
         recordSend(explainEmailError(err, e));

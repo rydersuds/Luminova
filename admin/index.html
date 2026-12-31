@@ -14,8 +14,8 @@
   </script>
   <link rel="icon" type="image/png" href="/images/logo-mark-64.png">
   <link rel="apple-touch-icon" href="/images/logo-mark-180.png">
-  <link rel="stylesheet" href="/fonts/fonts.css?v=2639">
-  <link rel="stylesheet" href="/styles.css?v=2639">
+  <link rel="stylesheet" href="/fonts/fonts.css?v=2640">
+  <link rel="stylesheet" href="/styles.css?v=2640">
   <style>
     /* Admin builds on the website's stylesheet (fonts, colours, glass, dark mode). */
     .admin-tag { margin-right: auto; padding: 4px 12px; border-radius: 999px; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dark); background: var(--gold-soft); border: 1px solid rgba(201, 165, 92, .5); }
@@ -100,7 +100,6 @@
     .email-help { margin: -4px 0 18px; padding: 12px 16px; border-radius: 14px; background: var(--gold-soft); color: var(--ink); font-size: .92rem; }
     .email-help ol { margin: .4em 0 0; padding-left: 1.3em; }
     .email-help a { color: var(--heading); font-weight: 700; }
-    #email-advanced[hidden] { display: none; }
     .email-store { margin: -6px 0 18px; font-size: .88rem; color: var(--ink-soft); }
     .email-store.bad { padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(192, 80, 77, .55); background: rgba(192, 80, 77, .08); color: #b23b3b; font-weight: 600; }
     .quick { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -283,44 +282,21 @@
 
     <section class="card tab-pane p-email">
       <h2>Booking emails</h2>
-      <p class="sub">Get an email every time someone books online. The website sends it from an email account you already have.</p>
+      <p class="sub">Every online booking is emailed to <b id="email-to">FelixEtin@gmail.com</b>, sent through Brevo from <b id="email-sender">FelixEtin@gmail.com</b>. These are built into the website, so they can’t be lost.</p>
       <p class="email-state" id="email-state">Checking…</p>
       <p class="email-store" id="email-store" hidden></p>
       <form id="email-form" novalidate>
+        <div class="email-help" id="email-help">The website only needs your <b>Brevo API key</b>, once:<ol>
+          <li><b>Verify the sender:</b> in Brevo, click your name (top right) → <b>Senders, Domains &amp; Dedicated IPs</b> → <b>Senders</b>. Make sure <b class="sender-name">FelixEtin@gmail.com</b> is listed and verified (if not, add it and click the link Brevo emails you).</li>
+          <li><b>Make an API key:</b> click your name → <b>SMTP &amp; API</b> → <b>API Keys</b> tab → <b>Generate a new API key</b>, name it “Website”, and copy it (it starts with <i>xkeysib-</i>).</li>
+          <li><b>Allow the website:</b> click your name → <b>Security</b> → <b>Authorised IPs</b>, and turn off blocking of unknown IP addresses.</li>
+          <li>Paste the key below and click Save.</li></ol></div>
         <div class="rules">
-          <label>Send booking emails to
-            <input name="to" type="text" inputmode="email" autocomplete="email" placeholder="FelixEtin@gmail.com">
-          </label>
-          <label>Your email provider
-            <select name="provider">
-              <option value="brevo">Brevo (email service, works on any hosting)</option>
-              <option value="gmail">Gmail</option>
-              <option value="outlook">Outlook / Hotmail (Microsoft)</option>
-              <option value="m365">Microsoft 365 (work email on your own domain)</option>
-              <option value="yahoo">Yahoo</option>
-              <option value="icloud">iCloud</option>
-              <option value="other">Other (e.g. your web host)</option>
-            </select>
-          </label>
-        </div>
-        <div class="email-help" id="email-help"></div>
-        <div class="rules">
-          <label>Send from (email account)
-            <input name="user" type="text" autocomplete="off" placeholder="you@gmail.com">
-          </label>
-          <label><span id="pass-label">App password</span>
-            <input name="pass" type="password" autocomplete="new-password" placeholder="">
+          <label>Brevo API key
+            <input name="pass" type="text" autocomplete="off" spellcheck="false" placeholder="xkeysib-…">
           </label>
         </div>
         <label class="email-confirm"><input type="checkbox" name="confirmClients" checked> <span>Also email each client a confirmation of their booking<small>Sent to the email they enter when booking. Their replies come to the address above.</small></span></label>
-        <div class="rules" id="email-advanced" hidden>
-          <label>Mail server (SMTP)
-            <input name="host" type="text" autocomplete="off" placeholder="mail.massagecalgary.ca">
-          </label>
-          <label>Port
-            <select name="port"><option value="465">465 (SSL)</option><option value="587">587 (STARTTLS)</option></select>
-          </label>
-        </div>
         <div class="actions">
           <button type="button" id="email-save">Save &amp; send test email</button>
           <p class="msg" id="email-form-msg" role="status"></p>
@@ -556,78 +532,45 @@
     loadAvailability();
 
     // ---------- Booking emails ----------
-    const PROVIDERS = {
-      brevo: { host: 'api.brevo.com', port: 443, pass: 'Brevo API key', user: 'Send from (your verified Brevo sender)', placeholder: 'info@massagecalgary.ca',
-        help: '<b>Using Brevo</b> (free account at <a href="https://www.brevo.com" target="_blank" rel="noopener">brevo.com</a>):<ol><li><b>Verify your email:</b> in Brevo, click your name (top right) → <b>Senders, Domains &amp; Dedicated IPs</b> → <b>Senders</b> → <b>Add sender</b>, enter your email, and click the link Brevo emails you.</li><li><b>Make an API key:</b> click your name → <b>SMTP &amp; API</b> → <b>API Keys</b> tab → <b>Generate a new API key</b>, name it “Website”, and copy it (it starts with <i>xkeysib-</i>).</li><li><b>Allow the website:</b> click your name → <b>Security</b> → <b>Authorised IPs</b>, and turn off blocking of unknown IP addresses.</li><li>Fill in the boxes below and click Save.</li></ol>' },
-      gmail: { host: 'smtp.gmail.com', port: 465, pass: 'App password', placeholder: 'you@gmail.com',
-        help: '<b>Gmail needs an app password</b> (your normal password won’t work):<ol><li>Sign in to the Gmail account and turn on <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener">2-Step Verification</a>.</li><li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>, type “Website” and click Create.</li><li>Copy the 16-letter password into the box below.</li></ol>' },
-      outlook: { host: 'smtp-mail.outlook.com', port: 587, pass: 'Password', placeholder: 'you@outlook.com',
-        help: 'Use your Outlook / Hotmail address and password (or an <b>app password</b> if the account has two-step verification).<br><b>Heads up:</b> Microsoft is switching off password sign-in for sending from websites, so this may be refused. If the test fails, the simple fix is to <b>send from a free Gmail account</b> (choose Gmail above): the booking emails can still go <i>to</i> your Microsoft address.' },
-      m365: { host: 'smtp.office365.com', port: 587, pass: 'Password', placeholder: 'info@massagecalgary.ca',
-        help: 'Use the full email address and its password. Your Microsoft 365 admin may need to turn on <b>Authenticated SMTP</b> for this mailbox.<br><b>Heads up:</b> Microsoft is switching off password sign-in for sending from websites, so this may be refused. If the test fails, the simple fix is to <b>send from a free Gmail account</b> (choose Gmail above): the booking emails can still go <i>to</i> your Microsoft address.' },
-      yahoo: { host: 'smtp.mail.yahoo.com', port: 465, pass: 'App password', placeholder: 'you@yahoo.com',
-        help: '<b>Yahoo needs an app password:</b> in Yahoo Account security, choose “Generate app password”, then paste it below.' },
-      icloud: { host: 'smtp.mail.me.com', port: 587, pass: 'App-specific password', placeholder: 'you@icloud.com',
-        help: '<b>iCloud needs an app-specific password:</b> create one at account.apple.com under Sign-In and Security, then paste it below.' },
-      other: { host: '', port: 465, pass: 'Password', placeholder: 'info@massagecalgary.ca',
-        help: 'For an address on your own domain (like info@massagecalgary.ca), use the <b>outgoing mail (SMTP)</b> details your email or web host gives you: usually the full email address and its password, server <i>mail.yourdomain</i>, port 465.' },
-    };
-    const providerFor = (host) => Object.keys(PROVIDERS).find((k) => k !== 'other' && PROVIDERS[k].host === host) || 'other';
-    const userLabel = $('#email-form input[name=user]').closest('label').firstChild;
     const ef = $('#email-form');
-    let emailSaved = null;
-    function showProvider() {
-      const pr = PROVIDERS[ef.provider.value];
-      $('#email-help').innerHTML = pr.help;
-      $('#pass-label').textContent = pr.pass;
-      userLabel.textContent = pr.user || 'Send from (email account)';
-      ef.pass.type = ef.provider.value === 'brevo' ? 'text' : 'password';
-      ef.user.placeholder = pr.placeholder;
-      $('#email-advanced').hidden = ef.provider.value !== 'other';
-      if (ef.provider.value !== 'other') { ef.host.value = pr.host; ef.port.value = String(pr.port); }
-    }
     function renderEmail(e) {
-      emailSaved = e;
+      $('#email-to').textContent = e.to.join(', ');
+      $('#email-sender').textContent = e.sender;
+      document.querySelectorAll('.sender-name').forEach((el) => { el.textContent = e.sender; });
       const st = $('#email-state');
       const failed = e.on && e.lastSend && !e.lastSend.ok;
       st.className = 'email-state' + (failed ? ' warn' : e.on ? ' on' : '');
       st.textContent = failed
         ? `⚠️ The last email couldn’t be sent: ${e.lastSend.error}`
-        : e.on ? `✓ On: new bookings are emailed to ${e.to.join(', ')}${e.confirmClients ? ', and clients get a confirmation' : ''}` : 'Not set up yet: no booking emails';
+        : e.on ? `✓ On: new bookings are emailed to ${e.to.join(', ')}${e.confirmClients ? ', and clients get a confirmation' : ''}` : 'Not working yet: paste the Brevo API key below and click Save';
       const store = $('#email-store');
       const when = (iso) => new Date(iso).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' });
-      store.hidden = false;
       store.className = 'email-store' + (e.storage && !e.storage.safe ? ' bad' : '');
       store.textContent = [
         e.storage && !e.storage.safe ? `⚠️ Settings are being kept inside the website’s own folder (${e.storage.dir}), so an update can wipe them. Ask your web person to set DATA_DIR to a folder outside the site.` : '',
-        e.restoredFrom ? '♻️ These settings had gone missing from the database and were restored automatically from the spare copy.' : '',
-        e.source === 'admin' && e.savedAt ? `Saved ${when(e.savedAt)}, with ${e.storage ? e.storage.copies : 0} spare ${e.storage && e.storage.copies === 1 ? 'copy' : 'copies'} kept outside the website’s files.` : '',
-        e.source === 'env' ? 'These settings come from the hosting account (GoDaddy’s app settings), so updates can’t remove them.' : '',
+        e.restoredFrom ? '♻️ The API key had gone missing from the database and was restored automatically from the spare copy.' : '',
+        e.source === 'admin' && e.savedAt ? `API key saved ${when(e.savedAt)}, with ${e.storage ? e.storage.copies : 0} spare ${e.storage && e.storage.copies === 1 ? 'copy' : 'copies'} kept outside the website’s files.` : '',
+        e.source === 'env' ? 'The API key comes from GoDaddy’s app settings (BREVO_API_KEY), so updates can’t remove it.' : '',
       ].filter(Boolean).join(' ');
       store.hidden = !store.textContent;
       ef.confirmClients.checked = e.confirmClients !== false;
-      ef.to.value = e.to.length ? e.to.join(', ') : (e.defaultTo || '');
-      ef.user.value = e.user;
-      ef.provider.value = e.service === 'brevo' ? 'brevo' : e.host ? providerFor(e.host) : 'brevo';
-      showProvider();
-      if (ef.provider.value === 'other') { ef.host.value = e.host; ef.port.value = String(e.port === 587 ? 587 : 465); }
       ef.pass.value = '';
-      ef.pass.placeholder = e.hasPassword ? 'Saved (leave blank to keep it)' : (ef.provider.value === 'brevo' ? 'xkeysib-…' : '');
+      ef.pass.placeholder = e.source === 'env' ? 'Set in GoDaddy (nothing to paste)' : e.hasPassword ? 'Saved (leave blank to keep it)' : 'xkeysib-…';
     }
-    ef.provider.addEventListener('change', showProvider);
     async function loadEmail() { try { renderEmail(await api('/api/admin/email')); } catch (err) { $('#email-state').textContent = err.message; } }
     $('#email-save').addEventListener('click', async () => {
       const msg = $('#email-form-msg'), btn = $('#email-save');
       const say = (t, ok) => { msg.className = 'msg' + (ok === true ? ' ok' : ok === false ? ' err' : ''); msg.textContent = t; };
       btn.disabled = true; say('Saving…');
       try {
-        renderEmail(await api('/api/admin/email', { method: 'PUT', body: JSON.stringify({ service: ef.provider.value === 'brevo' ? 'brevo' : 'smtp', to: ef.to.value, user: ef.user.value, pass: ef.pass.value, host: ef.host.value, port: Number(ef.port.value), confirmClients: ef.confirmClients.checked }) }));
+        renderEmail(await api('/api/admin/email', { method: 'PUT', body: JSON.stringify({ pass: ef.pass.value, confirmClients: ef.confirmClients.checked }) }));
         say('Saved. Sending a test email…');
         try {
           const r = await api('/api/admin/email/test', { method: 'POST' });
           say(`Saved, and a test email was sent to ${r.to.join(', ')}. Check the inbox (and the spam folder).`, true);
         } catch (err) { say(`Saved, but the test email didn’t go through. ${err.message}`, false); }
         refreshEmailBox();
+        loadEmail();
       } catch (err) { say(err.message, false); }
       btn.disabled = false;
     });
