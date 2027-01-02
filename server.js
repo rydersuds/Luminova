@@ -77,7 +77,13 @@ const NOTIFY_WEBHOOK_URL = process.env.NOTIFY_WEBHOOK_URL || '';
 // The site's public address, for the "See all bookings" link in emails. Set, never taken from a booking request.
 const SITE_URL = (process.env.SITE_URL || '').trim().replace(/\/+$/, '');
 // The Brevo API key for booking emails, when it's kept in the host's settings (see "Booking emails").
-const BREVO_KEY = (process.env.BREVO_API_KEY || '').trim();
+// Forgiving of copy-paste slips: spaces, quotes, or a whole "BREVO_API_KEY=xkeysib-..." line as the value.
+function cleanBrevoKey(v) {
+  const s = String(v || '').replace(/\s+/g, '');
+  const m = s.match(/xkeysib-[\w-]+/);
+  return m ? m[0] : s.replace(/^(BREVO_API_KEY=)?(['"]?)(.*)\2$/, '$3');
+}
+const BREVO_KEY = cleanBrevoKey(process.env.BREVO_API_KEY);
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -606,7 +612,7 @@ function emailSettings() {
 }
 function validateEmailSettings(b, current) {
   const errors = [];
-  let key = String(b.pass || '').trim();
+  let key = cleanBrevoKey(b.pass);
   if (!key && current.source === 'admin') key = current.pass; // blank keeps the saved key
   if (key && /^xsmtpsib-/.test(key)) errors.push('That’s Brevo’s SMTP key. Create an API key instead (it starts with xkeysib-).');
   else if (key && !isBrevoKey(key)) errors.push('That doesn’t look like a Brevo API key (it starts with xkeysib-).');
@@ -652,7 +658,11 @@ function explainEmailError(err, e) {
   const msg = String(err && err.message || err);
   if (err && err.brevo === 'network') return `${msg}. Please try again in a minute.`;
   if (/unrecogni[sz]ed IP/i.test(msg)) return `Brevo blocked the website because it doesn’t recognise its IP address. In Brevo, open your name (top right) → Security → Authorised IPs and turn off “blocking of unknown IP addresses”, then click Save & send test email again. (${msg})`;
-  if (err && err.brevo === 401) return `Brevo didn’t accept the API key. In Brevo, go to your name (top right) → SMTP & API → API Keys, create a new key, and paste it in the Emails tab. (${msg})`;
+  if (err && err.brevo === 401) {
+    return e.source === 'env'
+      ? `Brevo didn’t accept the API key set in GoDaddy (Settings → BREVO_API_KEY). That key is used instead of anything pasted here, so fix it there: paste only the key (it starts with xkeysib-), save, and restart the app. To get a key: in Brevo, go to your name (top right) → SMTP & API → API Keys. (${msg})`
+      : `Brevo didn’t accept the API key. In Brevo, go to your name (top right) → SMTP & API → API Keys, create a new key, and paste it in the Emails tab. (${msg})`;
+  }
   if (/sender/i.test(msg)) return `Brevo won’t send from ${e.user} yet. In Brevo, go to your name (top right) → Senders, Domains & Dedicated IPs → Senders, add ${e.user} and click the link in the email Brevo sends you. (${msg})`;
   if (/not.*activ|suspend|permission_denied/i.test(msg)) return `Brevo hasn’t activated sending for this account yet. Check your email from Brevo, or contact Brevo support to activate it. (${msg})`;
   return msg;

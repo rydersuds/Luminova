@@ -184,7 +184,8 @@ test('booking emails can be set up in the host’s settings, where no update can
   copySite();
   fs.rmSync(path.join(home, 'massagefenix-data'), { recursive: true, force: true });
   fs.rmSync(path.join(home, '.massagefenix-email.json'), { force: true });
-  await run({ BREVO_API_KEY: 'xkeysib-' + 'c'.repeat(40) }, async (base) => {
+  // Pasted with stray quotes and spaces, or as a whole NAME=value line: still works.
+  await run({ BREVO_API_KEY: ' "BREVO_API_KEY=xkeysib-' + 'c'.repeat(40) + '" ' }, async (base) => {
     const e = await (await fetch(`${base}/api/admin/email`, { headers: auth })).json();
     assert.equal(e.on, true);
     assert.equal(e.source, 'env');
